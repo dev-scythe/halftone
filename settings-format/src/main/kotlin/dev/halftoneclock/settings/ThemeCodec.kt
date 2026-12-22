@@ -1,0 +1,87 @@
+package dev.halftoneclock.settings
+
+import kotlinx.serialization.json.Json
+
+/**
+ * Reads and writes theme files.
+ *
+ * Reading never throws: unknown fields are ignored, out-of-range values are clamped,
+ * and a broken or empty file falls back to the default theme.
+ */
+object ThemeCodec {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        encodeDefaults = true
+        prettyPrint = true
+    }
+
+    private val tapActions = setOf("open-settings", "none")
+
+    fun encode(theme: Theme): String = json.encodeToString(Theme.serializer(), theme)
+
+    fun decode(text: String?): Theme {
+        if (text.isNullOrBlank()) return Theme.default()
+        return try {
+            sanitize(migrate(json.decodeFromString(Theme.serializer(), text)))
+        } catch (e: Exception) {
+            Theme.default()
+        }
+    }
+
+    /** Upgrades old files. Version 1 is the first format, so there is nothing to convert yet. */
+    internal fun migrate(theme: Theme): Theme =
+        if (theme.version < 1) theme.copy(version = 1) else theme
+
+    internal fun sanitize(theme: Theme): Theme = theme.copy(
+        container = theme.container?.let { sanitizeContainer(it) },
+        clock = sanitizeClock(theme.clock),
+        behavior = theme.behavior.copy(
+            tapAction = if (theme.behavior.tapAction in tapActions) theme.behavior.tapAction else "open-settings",
+            seconds = theme.behavior.seconds.copy(
+                intervalSeconds = theme.behavior.seconds.intervalSeconds.coerceIn(1, 60),
+            ),
+        ),
+    )
+
+    private fun sanitizeContainer(c: Container): Container = c.copy(
+        shape = c.shape.copy(radius = clamp(c.shape.radius, 0f, 0.5f)),
+        padding = clamp(c.padding, 0f, 0.2f),
+        fill = c.fill.copy(
+            color = clampColor(c.fill.color),
+            colors = c.fill.colors.take(8).map { clampColor(it) },
+        ),
+        outline = c.outline?.let { o ->
+            o.copy(width = clamp(o.width, 0f, 0.05f), color = clampColor(o.color))
+        },
+        opacity = clamp(c.opacity, 0f, 1f),
+    )
+
+    private fun sanitizeClock(c: Clock): Clock = c.copy(
+        dotColor = clampColor(c.dotColor),
+        markerColor = clampColor(c.markerColor),
+        accent = clampColor(c.accent),
+        options = c.options.copy(
+            dotSize = clamp(c.options.dotSize, 0.3f, 2.5f),
+            // The lower bound keeps the dot count, and so the drawing cost, bounded.
+            dotSpacing = clamp(c.options.dotSpacing, 0.03f, 0.12f),
+            clarity = clamp(c.options.clarity, 0f, 1f),
+        ),
+        hands = c.hands.copy(
+            hour = sanitizeHand(c.hands.hour),
+            minute = sanitizeHand(c.hands.minute),
+            halo = clampColor(c.hands.halo),
+        ),
+    )
+
+    private fun sanitizeHand(h: Hand): Hand = h.copy(
+        length = clamp(h.length, 0.05f, 0.48f),
+        width = clamp(h.width, 0.005f, 0.08f),
+        color = clampColor(h.color),
+    )
+
+    private fun clampColor(c: ColorSpec): ColorSpec = c.copy(alpha = clamp(c.alpha, 0f, 1f))
+
+    private fun clamp(value: Float, lo: Float, hi: Float): Float =
+        if (value.isNaN()) lo else value.coerceIn(lo, hi)
+}

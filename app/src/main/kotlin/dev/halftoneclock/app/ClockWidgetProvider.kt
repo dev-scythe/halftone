@@ -1,0 +1,133 @@
+package dev.halftoneclock.app
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.widget.RemoteViews
+import dev.halftoneclock.renderer.ClockRenderer
+import java.util.Date
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+class ClockWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        for (id in appWidgetIds) updateWidget(context, appWidgetManager, id)
+        MinuteAlarm.schedule(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        updateWidget(context, appWidgetManager, appWidgetId)
+    }
+
+    override fun onEnabled(context: Context) {
+        MinuteAlarm.schedule(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        MinuteAlarm.cancel(context)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        for (id in appWidgetIds) ThemeStore.delete(context, id)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            MinuteAlarm.ACTION_TICK,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
+                // Stop the alarm chain when the last widget is gone.
+                if (updateAll(context) > 0) MinuteAlarm.schedule(context)
+            }
+        }
+    }
+
+    companion object {
+        private val renderer = ClockRenderer()
+
+        /** Redraws every placed widget. Returns how many there are. */
+        fun updateAll(context: Context): Int {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java))
+            for (id in ids) updateWidget(context, manager, id)
+            return ids.size
+        }
+
+        fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+            val theme = ThemeStore.load(context, widgetId)
+            val (w, h) = widgetSizePx(context, manager, widgetId)
+            val bitmap = renderer.render(theme, w, h)
+
+            val views = RemoteViews(context.packageName, R.layout.widget_clock)
+            views.setImageViewBitmap(R.id.clock_image, bitmap)
+
+            val timeText = DateFormat.getTimeFormat(context).format(Date())
+            views.setContentDescription(R.id.clock_image, context.getString(R.string.clock_description, timeText))
+
+            if (theme.behavior.tapAction == "open-settings") {
+                val open = Intent(context, ConfigureActivity::class.java)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    .setData(Uri.parse("halftoneclock://widget/$widgetId"))
+                val pending = PendingIntent.getActivity(
+                    context,
+                    widgetId,
+                    open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, pending)
+            }
+            // "none": no click handler is set, so a tap does nothing.
+
+            manager.updateAppWidget(widgetId, views)
+        }
+
+        /**
+         * The widget's real size in pixels, shrunk if needed to stay inside the memory limit the
+         * system puts on widget bitmaps (about the pixel count of the screen is a safe size).
+         */
+        private fun widgetSizePx(context: Context, manager: AppWidgetManager, widgetId: Int): Pair<Int, Int> {
+            val options = manager.getAppWidgetOptions(widgetId)
+            val metrics = context.resources.displayMetrics
+            val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+            val widthDp = if (landscape) {
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            } else {
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            }
+            val heightDp = if (landscape) {
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            } else {
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            }
+
+            var w = ((if (widthDp > 0) widthDp else DEFAULT_DP) * metrics.density).roundToInt().coerceAtLeast(1)
+            var h = ((if (heightDp > 0) heightDp else DEFAULT_DP) * metrics.density).roundToInt().coerceAtLeast(1)
+
+            val maxPixels = metrics.widthPixels.toLong() * metrics.heightPixels.toLong()
+            val pixels = w.toLong() * h.toLong()
+            if (pixels > maxPixels) {
+                val scale = sqrt(maxPixels.toDouble() / pixels.toDouble())
+                w = (w * scale).toInt().coerceAtLeast(1)
+                h = (h * scale).toInt().coerceAtLeast(1)
+            }
+            return w to h
+        }
+
+        private const val DEFAULT_DP = 160
+    }
+}

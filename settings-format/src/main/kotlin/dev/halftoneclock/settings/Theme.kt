@@ -1,0 +1,130 @@
+package dev.halftoneclock.settings
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Settings format v1.
+ *
+ * Rules (see the build plan):
+ * - every field has a default, so a missing field never breaks a theme
+ * - sizes are fractions of the widget's shorter side unless stated otherwise
+ * - colors are a hex string plus a separate alpha value
+ * - a theme is data only and can never run code
+ */
+@Serializable
+data class Theme(
+    val version: Int = CURRENT_VERSION,
+    val meta: Meta = Meta(),
+    /** null means no container: the clock is drawn straight onto the home screen. */
+    val container: Container? = null,
+    val clock: Clock = Clock(),
+    val behavior: Behavior = Behavior(),
+) {
+    companion object {
+        const val CURRENT_VERSION = 1
+
+        fun default(): Theme = Theme(meta = Meta(name = "Halftone dusk", id = "halftone-dusk"))
+    }
+}
+
+@Serializable
+data class Meta(
+    val name: String = "Untitled",
+    val id: String = "untitled",
+    val author: String = "",
+)
+
+@Serializable
+data class ColorSpec(
+    val hex: String = "#FFFFFF",
+    val alpha: Float = 1f,
+)
+
+@Serializable
+data class Shape(
+    /** "roundedRect", "circle" or "pill". */
+    val type: String = "roundedRect",
+    /** Corner radius as a fraction of the shorter side (roundedRect only). */
+    val radius: Float = 0.12f,
+)
+
+@Serializable
+data class Fill(
+    /** "solid" or "linear". */
+    val type: String = "solid",
+    val color: ColorSpec = ColorSpec("#121212", 0.85f),
+    /** For "linear": two or more colors, evenly spaced. */
+    val colors: List<ColorSpec> = emptyList(),
+    /** Degrees: 0 = left to right, 90 = top to bottom. */
+    val angle: Float = 45f,
+)
+
+@Serializable
+data class Outline(
+    /** Fraction of the shorter side. */
+    val width: Float = 0.006f,
+    val color: ColorSpec = ColorSpec("#FFFFFF", 0.2f),
+)
+
+@Serializable
+data class Container(
+    val shape: Shape = Shape(),
+    /** Space between the container edge and the clock, fraction of the shorter side. */
+    val padding: Float = 0.04f,
+    val fill: Fill = Fill(),
+    val outline: Outline? = null,
+    val opacity: Float = 1f,
+)
+
+@Serializable
+data class FaceOptions(
+    /** Multiplier on the largest dot size. */
+    val dotSize: Float = 1f,
+    /** Distance between dot centers, fraction of the clock size. Larger means fewer dots. */
+    val dotSpacing: Float = 0.045f,
+    /** 0 = full halftone effect, 1 = quiet and plain (dimmer, smaller dots). */
+    val clarity: Float = 0.6f,
+)
+
+@Serializable
+data class Hand(
+    /** Fraction of the clock size. */
+    val length: Float = 0.3f,
+    /** Fraction of the clock size. */
+    val width: Float = 0.02f,
+    val color: ColorSpec = ColorSpec("#F2EFE6"),
+)
+
+@Serializable
+data class Hands(
+    val hour: Hand = Hand(length = 0.27f, width = 0.03f),
+    val minute: Hand = Hand(length = 0.40f, width = 0.02f),
+    /** Dark outline drawn under hands and markers so they stay readable on any wallpaper. */
+    val halo: ColorSpec = ColorSpec("#000000", 0.55f),
+)
+
+@Serializable
+data class Clock(
+    val face: String = "halftone-analog",
+    /** Face-specific variant. halftone-analog has "radial" and "corner". */
+    val variant: String = "radial",
+    val dotColor: ColorSpec = ColorSpec("#F2EFE6", 0.9f),
+    val markerColor: ColorSpec = ColorSpec("#F2EFE6"),
+    val accent: ColorSpec = ColorSpec("#FF5A36"),
+    val options: FaceOptions = FaceOptions(),
+    val hands: Hands = Hands(),
+)
+
+@Serializable
+data class Seconds(
+    /** Off by default. Not used by milestone 0; reserved so old files stay valid. */
+    val enabled: Boolean = false,
+    val intervalSeconds: Int = 1,
+)
+
+@Serializable
+data class Behavior(
+    /** "open-settings" or "none". */
+    val tapAction: String = "open-settings",
+    val seconds: Seconds = Seconds(),
+)
