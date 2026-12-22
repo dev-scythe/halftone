@@ -1,0 +1,63 @@
+package dev.halftoneclock.renderer
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import dev.halftoneclock.settings.Theme
+import kotlin.math.min
+
+/**
+ * Plain analog clock drawn with fine lines.
+ *
+ * Variants:
+ * - "classic": a ring with sixty ticks, longer at the hours
+ * - "minimal": a thin ring and the hour markers of the theme's marker style
+ */
+internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme) {
+        val clock = theme.clock
+        val size = min(area.width(), area.height())
+        val cx = area.centerX()
+        val cy = area.centerY()
+        val outer = size * 0.47f
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = size * 0.006f
+        paint.color = clock.dotColor.toArgb()
+        canvas.drawCircle(cx, cy, outer, paint)
+
+        val parts = AnalogParts(theme)
+        if (variant == "minimal") {
+            parts.drawMarkers(canvas, cx, cy, size, outer * 0.8f)
+            return
+        }
+
+        if (clock.markerStyle != "none") {
+            for (k in 0 until 60) {
+                val hour = k % 5 == 0
+                val len = size * if (hour) 0.05f else 0.022f
+                val deg = k * 6f
+                paint.strokeWidth = size * if (hour) 0.01f else 0.005f
+                paint.color = clock.markerColor.toArgb(if (hour) 1f else 0.6f)
+                canvas.drawLine(
+                    cx + (outer - size * 0.012f) * sinDeg(deg),
+                    cy - (outer - size * 0.012f) * cosDeg(deg),
+                    cx + (outer - size * 0.012f - len) * sinDeg(deg),
+                    cy - (outer - size * 0.012f - len) * cosDeg(deg),
+                    paint,
+                )
+            }
+        }
+        paint.style = Paint.Style.FILL
+        if (clock.markerStyle == "numerals") parts.drawMarkers(canvas, cx, cy, size, outer * 0.68f)
+    }
+
+    override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
+        val size = min(area.width(), area.height())
+        AnalogParts(theme).drawHands(canvas, area.centerX(), area.centerY(), size, env.time)
+    }
+}

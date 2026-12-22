@@ -20,8 +20,13 @@ class ClockRenderer {
     private var cachedHeight = 0
     private var cachedStatic: Bitmap? = null
 
+    /**
+     * Draws [saved] for the given [env]. The saved theme is first adapted to the wallpaper
+     * (auto-contrast, Material You), and the static-layer cache is keyed on that adapted theme.
+     */
     @Synchronized
-    fun render(theme: Theme, widthPx: Int, heightPx: Int, time: ClockTime = ClockTime.now()): Bitmap {
+    fun render(saved: Theme, widthPx: Int, heightPx: Int, env: RenderEnv = RenderEnv()): Bitmap {
+        val theme = ThemeResolver.resolve(saved, env)
         val w = widthPx.coerceIn(1, MAX_SIDE)
         val h = heightPx.coerceIn(1, MAX_SIDE)
         val face = FaceRegistry.find(theme.clock)
@@ -31,7 +36,7 @@ class ClockRenderer {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(staticLayer, 0f, 0f, null)
-        face.drawDynamic(canvas, area, theme, time)
+        face.drawDynamic(canvas, area, theme, env)
         return out
     }
 

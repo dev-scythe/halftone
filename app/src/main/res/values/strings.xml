@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Halftone Clock</string>
-    <string name="widget_description">A transparent halftone analog clock for your home screen.</string>
-    <string name="clock_description">Analog clock, %1$s</string>
+    <string name="widget_description">Stylish, customizable clock faces for your home screen.</string>
+    <string name="clock_description">Clock, %1$s</string>
 </resources>

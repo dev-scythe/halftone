@@ -84,6 +84,8 @@ data class FaceOptions(
     val dotSpacing: Float = 0.045f,
     /** 0 = full halftone effect, 1 = quiet and plain (dimmer, smaller dots). */
     val clarity: Float = 0.6f,
+    /** "circle", "square", "diamond" or "ring". */
+    val dotShape: String = "circle",
 )
 
 @Serializable
@@ -101,16 +103,30 @@ data class Hands(
     val minute: Hand = Hand(length = 0.40f, width = 0.02f),
     /** Dark outline drawn under hands and markers so they stay readable on any wallpaper. */
     val halo: ColorSpec = ColorSpec("#000000", 0.55f),
+    /** "rounded", "tapered", "needle" or "bar". */
+    val style: String = "rounded",
 )
 
 @Serializable
 data class Clock(
     val face: String = "halftone-analog",
-    /** Face-specific variant. halftone-analog has "radial" and "corner". */
+    /** Face-specific variant. An unknown variant falls back to the face's first one. */
     val variant: String = "radial",
     val dotColor: ColorSpec = ColorSpec("#F2EFE6", 0.9f),
     val markerColor: ColorSpec = ColorSpec("#F2EFE6"),
     val accent: ColorSpec = ColorSpec("#FF5A36"),
+    /** Digits of the ring, flip and similar faces. */
+    val textColor: ColorSpec = ColorSpec("#F2EFE6"),
+    /** Card of the flip clock. */
+    val cardColor: ColorSpec = ColorSpec("#1E1E1E", 0.95f),
+    /** "dots", "bars", "numerals" or "none". */
+    val markerStyle: String = "dots",
+    /** "system" follows the phone, otherwise "12h" or "24h". */
+    val timeFormat: String = "system",
+    /** Swaps light ink for dark ink on a light wallpaper (only when there is no container). */
+    val autoContrast: Boolean = true,
+    /** Uses the Material You colors of the wallpaper on Android 12 and later. */
+    val useSystemColors: Boolean = false,
     val options: FaceOptions = FaceOptions(),
     val hands: Hands = Hands(),
 )

@@ -64,4 +64,55 @@ class ThemeCodecTest {
         val theme = ThemeCodec.decode("""{"clock":{"variant":null}}""")
         assertEquals("radial", theme.clock.variant)
     }
+
+    @Test
+    fun aMilestone0FileStillLoadsAndGetsDefaultsForNewFields() {
+        val old = """{"version":1,"clock":{"face":"halftone-analog","variant":"corner",
+            "dotColor":{"hex":"#FFFFFF","alpha":0.8}}}"""
+        val theme = ThemeCodec.decode(old)
+        assertEquals("corner", theme.clock.variant)
+        assertEquals("circle", theme.clock.options.dotShape)
+        assertEquals("rounded", theme.clock.hands.style)
+        assertEquals("dots", theme.clock.markerStyle)
+        assertEquals("system", theme.clock.timeFormat)
+        assertTrue(theme.clock.autoContrast)
+        assertEquals(false, theme.clock.useSystemColors)
+    }
+
+    @Test
+    fun unknownStyleNamesFallBackToTheirDefaults() {
+        val theme = ThemeCodec.decode(
+            """{"clock":{"markerStyle":"sparkles","timeFormat":"13h",
+                "options":{"dotShape":"star"},"hands":{"style":"sword"}}}""",
+        )
+        assertEquals("dots", theme.clock.markerStyle)
+        assertEquals("system", theme.clock.timeFormat)
+        assertEquals("circle", theme.clock.options.dotShape)
+        assertEquals("rounded", theme.clock.hands.style)
+    }
+
+    @Test
+    fun newFieldsRoundTrip() {
+        val base = Theme.default()
+        val theme = base.copy(
+            clock = base.clock.copy(
+                face = "flip",
+                variant = "vertical",
+                markerStyle = "numerals",
+                timeFormat = "24h",
+                autoContrast = false,
+                useSystemColors = true,
+                cardColor = ColorSpec("#202020", 0.8f),
+                options = base.clock.options.copy(dotShape = "diamond"),
+                hands = base.clock.hands.copy(style = "tapered"),
+            ),
+        )
+        assertEquals(theme, ThemeCodec.decode(ThemeCodec.encode(theme)))
+    }
+
+    @Test
+    fun newColorAlphaIsClamped() {
+        val theme = ThemeCodec.decode("""{"clock":{"cardColor":{"hex":"#000000","alpha":-2}}}""")
+        assertEquals(0f, theme.clock.cardColor.alpha)
+    }
 }

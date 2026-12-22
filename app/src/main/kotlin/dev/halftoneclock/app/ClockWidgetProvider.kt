@@ -70,7 +70,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val theme = ThemeStore.load(context, widgetId)
             val (w, h) = widgetSizePx(context, manager, widgetId)
-            val bitmap = renderer.render(theme, w, h)
+            val bitmap = renderer.render(theme, w, h, RenderEnvFactory.forWidget(context))
 
             val views = RemoteViews(context.packageName, R.layout.widget_clock)
             views.setImageViewBitmap(R.id.clock_image, bitmap)
