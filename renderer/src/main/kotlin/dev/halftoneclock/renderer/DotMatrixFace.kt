@@ -2,15 +2,22 @@ package dev.halftoneclock.renderer
 
 import android.graphics.Canvas
 import android.graphics.RectF
+import android.graphics.Typeface
 import dev.halftoneclock.settings.Theme
 import kotlin.math.min
 
 /**
- * Digital time on a classic 5 by 7 dot matrix.
+ * Digital time on a dot matrix.
  *
  * Variants: "round" and "square" dots. The layout follows the widget shape:
  * one row (HH:MM) on wide widgets, two rows (HH over MM) on square or tall ones.
  * Unlit dots stay faintly visible in the static layer.
+ *
+ * Resolution (option "resolution"):
+ * - "classic": the chunky hand-drawn 5 by 7 font; the dot size grows with the widget
+ * - "low", "medium", "high", "ultra": smooth digits from the clock font sampled onto small dots of a
+ *   real size, so a bigger widget gets more dots
+ * - "auto": classic while its dots would stay small, otherwise sampled
  */
 internal class DotMatrixFace(private val variant: String) : FaceRenderer {
 
@@ -30,6 +37,26 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
 
     private fun painter() = DotPainter(if (variant == "square") "square" else "circle")
 
+    private fun classic(area: RectF, theme: Theme, env: RenderEnv): Boolean = when (theme.clock.options.resolution) {
+        "classic" -> true
+        "auto" -> {
+            val l = layoutFor(area)
+            min(area.width() / l.cols, area.height() / l.rows) / env.density <= CLASSIC_MAX_CELL_DP
+        }
+        else -> false
+    }
+
+    private fun sampledGrid(area: RectF, theme: Theme, env: RenderEnv): CellGrid {
+        val res = theme.clock.options.resolution
+        return CellGrid.fit(area, CellGrid.cellDp(if (res == "auto") "medium" else res) * env.density)
+    }
+
+    private fun sampledRadius(g: CellGrid, theme: Theme): Float =
+        g.cell * 0.5f * 0.82f * theme.clock.options.dotSize * (1f - 0.2f * theme.clock.options.clarity)
+
+    private fun offColor(theme: Theme): Int =
+        theme.clock.dotColor.toArgb(0.13f * (1f - 0.5f * theme.clock.options.clarity))
+
     private class Grid(val unit: Float, val ox: Float, val oy: Float) {
         fun x(col: Int) = ox + (col + 0.5f) * unit
         fun y(row: Int) = oy + (row + 0.5f) * unit
@@ -47,7 +74,15 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
     private fun radius(grid: Grid, theme: Theme): Float =
         grid.unit * 0.5f * 0.82f * theme.clock.options.dotSize * (1f - 0.2f * theme.clock.options.clarity)
 
-    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme) {
+    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
+        if (!classic(area, theme, env)) {
+            val g = sampledGrid(area, theme, env)
+            val r = sampledRadius(g, theme)
+            val painter = painter()
+            val off = offColor(theme)
+            for (j in 0 until g.rows) for (i in 0 until g.cols) painter.draw(canvas, g.x(i), g.y(j), r, off)
+            return
+        }
         val layout = layoutFor(area)
         val g = grid(area, layout)
         val r = radius(g, theme)
@@ -64,13 +99,33 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
     }
 
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
+        val use24 = TimeFmt.use24(theme, env)
+        if (!classic(area, theme, env)) {
+            val g = sampledGrid(area, theme, env)
+            val r = sampledRadius(g, theme)
+            val painter = painter()
+            val on = theme.clock.dotColor.toArgb()
+            val pixels = TextMask.build(
+                g,
+                TextMask.stacked("auto", area),
+                TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
+                TimeFmt.minuteText(env.time),
+                Typeface.create("sans-serif", Typeface.BOLD),
+            )
+            for (j in 0 until g.rows) {
+                for (i in 0 until g.cols) {
+                    if (pixels[j * g.cols + i] >= 128) painter.draw(canvas, g.x(i), g.y(j), r, on)
+                }
+            }
+            return
+        }
         val layout = layoutFor(area)
         val g = grid(area, layout)
         val r = radius(g, theme)
         val painter = painter()
         val on = theme.clock.dotColor.toArgb()
 
-        val digits = TimeFmt.digits(env.time, TimeFmt.use24(theme, env))
+        val digits = TimeFmt.digits(env.time, use24, theme.clock.leadingZero)
         for (i in digits.indices) {
             val digit = digits[i]
             if (digit < 0) continue
@@ -91,6 +146,9 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
     }
 
     private companion object {
+        /** Above this dot cell size (dp) the classic font looks too chunky, and auto switches to sampled digits. */
+        const val CLASSIC_MAX_CELL_DP = 14f
+
         val GLYPHS: List<List<String>> = listOf(
             listOf("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
             listOf("00100", "01100", "00100", "00100", "00100", "00100", "01110"),

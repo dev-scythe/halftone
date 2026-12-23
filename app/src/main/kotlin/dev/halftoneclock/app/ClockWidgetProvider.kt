@@ -69,8 +69,8 @@ class ClockWidgetProvider : AppWidgetProvider() {
 
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val theme = ThemeStore.load(context, widgetId)
-            val (w, h) = widgetSizePx(context, manager, widgetId)
-            val bitmap = renderer.render(theme, w, h, RenderEnvFactory.forWidget(context))
+            val size = widgetSizePx(context, manager, widgetId)
+            val bitmap = renderer.render(theme, size.w, size.h, RenderEnvFactory.forWidget(context, size.density))
 
             val views = RemoteViews(context.packageName, R.layout.widget_clock)
             views.setImageViewBitmap(R.id.clock_image, bitmap)
@@ -95,15 +95,15 @@ class ClockWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(widgetId, views)
         }
 
-        /**
-         * The widget's real size in pixels, shrunk if needed to stay inside the memory limit the
-         * system puts on widget bitmaps (about the pixel count of the screen is a safe size).
-         */
-        private fun widgetSizePx(context: Context, manager: AppWidgetManager, widgetId: Int): Pair<Int, Int> {
-            val options = manager.getAppWidgetOptions(widgetId)
-            val metrics = context.resources.displayMetrics
-            val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        private class SizePx(val w: Int, val h: Int, val density: Float)
 
+        /**
+         * The widget's size in dp as the launcher reports it for the current orientation.
+         * Launchers report this approximately, so treat it as a good guess, not an exact number.
+         */
+        fun widgetSizeDp(context: Context, manager: AppWidgetManager, widgetId: Int): Pair<Int, Int> {
+            val options = manager.getAppWidgetOptions(widgetId)
+            val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             val widthDp = if (landscape) {
                 options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
             } else {
@@ -114,9 +114,20 @@ class ClockWidgetProvider : AppWidgetProvider() {
             } else {
                 options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
             }
+            return (if (widthDp > 0) widthDp else DEFAULT_DP) to (if (heightDp > 0) heightDp else DEFAULT_DP)
+        }
 
-            var w = ((if (widthDp > 0) widthDp else DEFAULT_DP) * metrics.density).roundToInt().coerceAtLeast(1)
-            var h = ((if (heightDp > 0) heightDp else DEFAULT_DP) * metrics.density).roundToInt().coerceAtLeast(1)
+        /**
+         * The widget's size in pixels, shrunk if needed to stay inside the memory limit the system puts
+         * on widget bitmaps (about the pixel count of the screen is a safe size). The density says how many
+         * pixels one dp became, so faces with real-size dot grids stay consistent after shrinking.
+         */
+        private fun widgetSizePx(context: Context, manager: AppWidgetManager, widgetId: Int): SizePx {
+            val metrics = context.resources.displayMetrics
+            val (widthDp, heightDp) = widgetSizeDp(context, manager, widgetId)
+            var density = metrics.density
+            var w = (widthDp * density).roundToInt().coerceAtLeast(1)
+            var h = (heightDp * density).roundToInt().coerceAtLeast(1)
 
             val maxPixels = metrics.widthPixels.toLong() * metrics.heightPixels.toLong()
             val pixels = w.toLong() * h.toLong()
@@ -124,8 +135,9 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 val scale = sqrt(maxPixels.toDouble() / pixels.toDouble())
                 w = (w * scale).toInt().coerceAtLeast(1)
                 h = (h * scale).toInt().coerceAtLeast(1)
+                density *= scale.toFloat()
             }
-            return w to h
+            return SizePx(w, h, density)
         }
 
         private const val DEFAULT_DP = 160

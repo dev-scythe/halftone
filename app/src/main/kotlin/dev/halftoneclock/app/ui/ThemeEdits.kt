@@ -14,14 +14,8 @@ object ThemeEdits {
      */
     fun withFace(theme: Theme, face: FaceInfo, variant: String = face.defaultVariant): Theme {
         val c = theme.clock
-        val sameFace = c.face == face.id
-        return theme.copy(
-            clock = c.copy(
-                face = face.id,
-                variant = variant,
-                options = if (sameFace) c.options else face.defaultOptions,
-            ),
-        )
+        val switched = c.copy(face = face.id, variant = variant)
+        return theme.copy(clock = if (c.face == face.id) switched else face.onSelect(switched))
     }
 
     /** One ink color for dots, markers, hands and digits. The halo flips so the ink stays readable. */
@@ -31,7 +25,7 @@ object ThemeEdits {
         return theme.copy(
             clock = c.copy(
                 dotColor = ink,
-                markerColor = ink.copy(alpha = 1f),
+                markerColor = ink.copy(alpha = c.markerColor.alpha),
                 textColor = ink.copy(alpha = 1f),
                 hands = c.hands.copy(
                     hour = c.hands.hour.copy(color = ink.copy(alpha = 1f)),

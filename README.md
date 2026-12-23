@@ -1,8 +1,8 @@
 # Halftone Clock (working name)
 
-A transparent, customizable clock widget for Android. This is **milestone 1** of the build plan:
-six clock faces (each with two or more variants), a rebuilt settings app in Jetpack Compose,
-and wallpaper-aware colors.
+A transparent, customizable clock widget for Android. This is **milestone 1.1** of the build plan:
+six clock faces (each with two to five variants), a settings app in Jetpack Compose,
+wallpaper-aware colors, and a preview that shows your own wallpaper.
 
 Minimum Android version: 10 (API 29).
 
@@ -18,26 +18,32 @@ Minimum Android version: 10 (API 29).
 
 | Face | Variants | Notes |
 | --- | --- | --- |
-| Halftone analog | Radial, Corner, Rising, Ring | Dot shapes: circle, square, diamond, ring. Hand styles and marker styles. |
-| Halftone digital | Auto, Inline, Stacked | The time is sampled into dots, bigger toward the bottom of the digits. |
-| Flip clock | Auto, Horizontal, Vertical | Still cards for now; the flip animation is milestone 2. |
-| Dot matrix | Round, Square | 5x7 glyphs, one row on wide widgets, two rows on square or tall ones. |
-| Rings | Two rings, One ring | Minute and hour progress rings with the time in the middle. |
-| Line art | Classic, Minimal | Fine lines, ticks or markers, same hand styles. |
+| Halftone analog | Radial, Corner, Rising, Ring | Hour markers are part of the dot field (no halo). Dot shapes, hand styles, marker styles, marker opacity. |
+| Halftone digital | Auto, Inline, Stacked | Dot density option (Auto to Ultra): bigger widgets get more dots, not bigger ones. |
+| Flip clock | Auto, Horizontal, Vertical | Ready-made color schemes plus custom card and digit colors. Still cards; animation is milestone 2. |
+| Dot matrix | Round, Square | Resolution: Classic 5x7, or smooth Coarse to Ultra digits. Auto switches by widget size. Leading zero option. |
+| Rings | Two rings, One ring, Fade, Segments, Dots | Ring thickness, optional date line, leading zero. |
+| Line art | Classic, Minimal | Hand outline is off by default. |
 
 Digital faces choose between one row and two rows from the widget's shape, so resizing or rotating adapts them.
 
 ### Settings screen
 
-Live preview (square, wide or tall, on a dark or light wallpaper) stays in view above four tabs:
-**Faces** (gallery with thumbnails of every variant in your current colors), **Style** (ink and accent colors with a custom picker, dots, hands, markers),
-**Container** (shape, radius, padding, solid or gradient fill, opacity, outline) and **Behavior** (tap action including "do nothing", 12/24 hour, wallpaper adaptation, Material You colors).
+The live preview stays in view. Two small chips on it cycle the preview shape (your widget's real size, square, wide, tall) and the backdrop (dark, light, or your wallpaper).
+**My wallpaper** is the default: it shows a gradient of your wallpaper colors, or a screenshot you choose in Behavior, Preview picture (picked with the system photo picker, no storage permission, kept only on the phone).
+Four tabs: **Faces** (gallery of every variant in your colors), **Style** (color schemes, a row per color with a plain description and a bottom-sheet color picker, dots, markers, hands, time), **Container** and **Behavior**.
+Sliders move from where the thumb is when you drag; only a tap jumps. Each has a Reset button once changed.
 
 ### Wallpaper-aware colors
 
 - **Adapt to the wallpaper** (on by default): on a light wallpaper, light ink becomes dark ink and the halo flips. Skipped when a container is set and for the flip clock.
 - **Material You colors** (off by default, Android 12+): ink and accent follow the wallpaper palette.
 - The widget checks the wallpaper once a minute, so a wallpaper change shows within a minute.
+
+### Robustness
+
+- Dot grids of the digital faces use real sizes in dp, so a resize changes the number of dots, not their look.
+- Theme files are written with an atomic move, and a failed read keeps the last good theme instead of the default.
 
 ## Build with GitHub
 
@@ -70,7 +76,7 @@ Add four repository secrets (Settings, Secrets and variables, Actions):
 
 Then push a tag such as `v0.1.0`. The workflow builds a signed release APK and publishes it as a GitHub Release.
 
-## Milestone 1 gate: faces, settings screen and wallpaper colors
+## Milestone 1.1 gate: faces, settings screen and wallpaper colors
 
 Check on a real phone, ideally two different brands:
 
@@ -83,6 +89,12 @@ Check on a real phone, ideally two different brands:
 - [ ] Rotate the phone in the settings screen: your edits are kept.
 - [ ] Tap the widget; settings open. Set the tap action to "Do nothing", save, tap again; nothing happens.
 - [ ] 12 hour, 24 hour and "Follow phone" all show the right hour on the digital faces.
+- [ ] Resize a halftone digital and a dot matrix widget several times: dot size and settings stay the same, only the dot count changes.
+- [ ] Dot matrix on a big widget: Auto should switch from the chunky classic font to smooth digits; try each Dot density.
+- [ ] Rings: try all five variants, ring thickness and the date line.
+- [ ] Hour markers on the halftone analog look part of the dial; marker opacity and hand outline sliders work.
+- [ ] Color rows: each opens a sheet; "One color for everything" links the colors; flip color schemes apply.
+- [ ] Preview shows your wallpaper colors by default; choosing a screenshot shows it behind the clock.
 - [ ] Note: dot patterns that look noisy on your wallpaper, hands that are hard to read, anything that looks off.
 
 ## Known gaps, on purpose

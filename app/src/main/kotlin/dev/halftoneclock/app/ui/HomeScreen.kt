@@ -59,7 +59,7 @@ fun HomeScreen() {
     }
 
     val hero = remember(tick) {
-        renderer.render(Theme.default(), 700, 700, RenderEnvFactory.create(context, false))
+        renderer.render(Theme.default(), 700, 700, RenderEnvFactory.create(context, false, 2f))
     }
     val manager = remember { AppWidgetManager.getInstance(context) }
     val canPin = remember { manager.isRequestPinAppWidgetSupported }
@@ -138,7 +138,7 @@ fun HomeScreen() {
                 for (face in FaceRegistry.faces) {
                     val sample = ThemeEdits.withFace(Theme.default(), face)
                     val bitmap = remember(face.id, light) {
-                        renderer.render(sample, 320, 320, RenderEnvFactory.create(context, false))
+                        renderer.render(sample, 320, 320, RenderEnvFactory.create(context, false, 2f))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(

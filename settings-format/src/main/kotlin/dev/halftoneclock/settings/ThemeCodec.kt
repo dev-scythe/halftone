@@ -21,15 +21,19 @@ object ThemeCodec {
     private val handStyles = setOf("rounded", "tapered", "needle", "bar")
     private val markerStyles = setOf("dots", "bars", "numerals", "none")
     private val timeFormats = setOf("system", "12h", "24h")
+    private val resolutions = setOf("auto", "classic", "low", "medium", "high", "ultra")
 
     fun encode(theme: Theme): String = json.encodeToString(Theme.serializer(), theme)
 
-    fun decode(text: String?): Theme {
-        if (text.isNullOrBlank()) return Theme.default()
+    fun decode(text: String?): Theme = decodeOrNull(text) ?: Theme.default()
+
+    /** Like [decode], but returns null for blank or broken input so callers can keep a last good copy. */
+    fun decodeOrNull(text: String?): Theme? {
+        if (text.isNullOrBlank()) return null
         return try {
             sanitize(migrate(json.decodeFromString(Theme.serializer(), text)))
         } catch (e: Exception) {
-            Theme.default()
+            null
         }
     }
 
@@ -71,6 +75,8 @@ object ThemeCodec {
         timeFormat = if (c.timeFormat in timeFormats) c.timeFormat else "system",
         options = c.options.copy(
             dotShape = if (c.options.dotShape in dotShapes) c.options.dotShape else "circle",
+            resolution = if (c.options.resolution in resolutions) c.options.resolution else "auto",
+            ringWidth = clamp(c.options.ringWidth, 0.02f, 0.12f),
             dotSize = clamp(c.options.dotSize, 0.3f, 2.5f),
             // The lower bound keeps the dot count, and so the drawing cost, bounded.
             dotSpacing = clamp(c.options.dotSpacing, 0.03f, 0.12f),

@@ -1,6 +1,10 @@
 package dev.halftoneclock.app.ui
 
+import android.graphics.Bitmap
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,14 +23,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,12 +40,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -52,35 +59,64 @@ import dev.halftoneclock.renderer.FaceInfo
 import dev.halftoneclock.renderer.FaceRegistry
 import dev.halftoneclock.settings.ColorSpec
 import dev.halftoneclock.settings.Container
-import dev.halftoneclock.settings.Fill
 import dev.halftoneclock.settings.Outline
 import dev.halftoneclock.settings.Theme
 import dev.halftoneclock.settings.ThemeCodec
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 private val ThemeSaver: Saver<Theme, String> = Saver(
     save = { ThemeCodec.encode(it) },
     restore = { ThemeCodec.decode(it) },
 )
 
-private enum class PreviewShape(val label: String, val aspect: Float, val w: Int, val h: Int) {
-    Square("Square", 1f, 600, 600),
-    Wide("Wide", 2f, 800, 400),
-    Tall("Tall", 0.5f, 400, 800),
-}
-
+private val SHAPE_LABELS = listOf("Widget size", "Square", "Wide", "Tall")
+private val BACKDROP_LABELS = listOf("Dark", "Light", "Wallpaper")
 private val TAB_TITLES = listOf("Faces", "Style", "Container", "Behavior")
 
 /**
  * The settings screen for one widget: a live preview that stays in view, four tabs
  * (face gallery, style, container, behavior) and a save bar.
+ *
+ * @param widgetDp the size of the widget being edited, in dp, as the launcher reports it
  */
 @Composable
-fun EditorScreen(initial: Theme, onSave: (Theme) -> Unit, onCancel: () -> Unit) {
+fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var theme by rememberSaveable(stateSaver = ThemeSaver) { mutableStateOf(initial) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var shapeIndex by rememberSaveable { mutableIntStateOf(0) }
-    var lightBackground by rememberSaveable { mutableStateOf(false) }
+    var backdrop by rememberSaveable { mutableIntStateOf(2) }
+    var imageNonce by rememberSaveable { mutableIntStateOf(0) }
+
+    val image = remember(imageNonce) { PreviewBackdrop.load(context) }
+    val wallpaperLight = remember(image) {
+        if (image != null) PreviewBackdrop.isLight(image) else RenderEnvFactory.detectLightWallpaper(context)
+    }
+    val light = when (backdrop) {
+        0 -> false
+        1 -> true
+        else -> wallpaperLight
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { PreviewBackdrop.saveFrom(context, uri) }
+                if (ok) {
+                    imageNonce++
+                    backdrop = 2
+                }
+            }
+        }
+    }
+    val pickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     Scaffold(
         bottomBar = {
@@ -99,32 +135,25 @@ fun EditorScreen(initial: Theme, onSave: (Theme) -> Unit, onCancel: () -> Unit) 
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-            PreviewPane(theme, PreviewShape.entries[shapeIndex], lightBackground)
+            PreviewPane(
+                theme = theme,
+                shapeIndex = shapeIndex,
+                backdrop = backdrop,
+                light = light,
+                widgetDp = widgetDp,
+                image = image,
+                onCycleShape = { shapeIndex = (shapeIndex + 1) % SHAPE_LABELS.size },
+                onCycleBackdrop = { backdrop = (backdrop + 1) % BACKDROP_LABELS.size },
+                onPickImage = pickImage,
+            )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (shape in PreviewShape.entries) {
-                    FilterChip(
-                        selected = shape.ordinal == shapeIndex,
-                        onClick = { shapeIndex = shape.ordinal },
-                        label = { Text(shape.label) },
-                    )
-                }
-                FilterChip(
-                    selected = lightBackground,
-                    onClick = { lightBackground = !lightBackground },
-                    label = { Text("Light wallpaper") },
-                )
-            }
-
-            TabRow(selectedTabIndex = tab) {
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 TAB_TITLES.forEachIndexed { index, title ->
-                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
+                    Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        text = { Text(title, maxLines = 1, softWrap = false) },
+                    )
                 }
             }
 
@@ -133,23 +162,45 @@ fun EditorScreen(initial: Theme, onSave: (Theme) -> Unit, onCancel: () -> Unit) 
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
             ) {
                 when (tab) {
-                    0 -> FacesTab(theme, lightBackground) { theme = it }
+                    0 -> FacesTab(theme, light) { theme = it }
                     1 -> StyleTab(theme) { theme = it }
                     2 -> ContainerTab(theme) { theme = it }
-                    else -> BehaviorTab(theme) { theme = it }
+                    else -> BehaviorTab(
+                        theme = theme,
+                        hasImage = image != null,
+                        onPickImage = pickImage,
+                        onClearImage = {
+                            PreviewBackdrop.clear(context)
+                            imageNonce++
+                        },
+                    ) { theme = it }
                 }
             }
         }
     }
 }
 
+// ---------------------------------------------------------------- preview
+
 @Composable
-private fun PreviewPane(theme: Theme, shape: PreviewShape, lightBackground: Boolean) {
+private fun PreviewPane(
+    theme: Theme,
+    shapeIndex: Int,
+    backdrop: Int,
+    light: Boolean,
+    widgetDp: Pair<Int, Int>,
+    image: Bitmap?,
+    onCycleShape: () -> Unit,
+    onCycleBackdrop: () -> Unit,
+    onPickImage: () -> Unit,
+) {
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
+    val wallpaperColors = remember { PreviewBackdrop.wallpaperColors(context) }
 
     // Redraws every 15 seconds so the preview time keeps moving.
     var tick by remember { mutableLongStateOf(0L) }
@@ -160,34 +211,81 @@ private fun PreviewPane(theme: Theme, shape: PreviewShape, lightBackground: Bool
         }
     }
 
-    val bitmap = remember(theme, shape, lightBackground, tick) {
-        renderer.render(theme, shape.w, shape.h, RenderEnvFactory.create(context, lightBackground))
+    // The preview is drawn at the real size in dp, so dot counts match what the widget will show.
+    val (dw, dh) = when (shapeIndex) {
+        1 -> 160 to 160
+        2 -> 320 to 160
+        3 -> 160 to 320
+        else -> widgetDp.first.coerceAtLeast(40) to widgetDp.second.coerceAtLeast(40)
+    }
+    val scale = min(2f, 1400f / max(dw, dh))
+    val bitmap = remember(theme, dw, dh, light, tick) {
+        renderer.render(
+            theme,
+            (dw * scale).roundToInt().coerceAtLeast(1),
+            (dh * scale).roundToInt().coerceAtLeast(1),
+            RenderEnvFactory.create(context, light, scale),
+        )
+    }
+
+    val backdropModifier = when {
+        backdrop == 0 -> Modifier.background(Color(0xFF262626))
+        backdrop == 1 -> Modifier.background(Color(0xFFE8E4DA))
+        image == null && wallpaperColors != null ->
+            Modifier.background(Brush.verticalGradient(listOf(Color(wallpaperColors.first), Color(wallpaperColors.second))))
+        image == null -> Modifier.background(Color(0xFF262626))
+        else -> Modifier
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(220.dp)
-            .background(if (lightBackground) Color(0xFFE8E4DA) else Color(0xFF262626))
-            .padding(12.dp),
+            .height(210.dp)
+            .then(backdropModifier),
         contentAlignment = Alignment.Center,
     ) {
+        if (backdrop == 2 && image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Clock preview",
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 48.dp),
         )
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val colors = AssistChipDefaults.assistChipColors(
+                containerColor = Color.Black.copy(alpha = 0.5f),
+                labelColor = Color.White,
+            )
+            AssistChip(onClick = onCycleShape, label = { Text(SHAPE_LABELS[shapeIndex]) }, colors = colors)
+            AssistChip(onClick = onCycleBackdrop, label = { Text(BACKDROP_LABELS[backdrop]) }, colors = colors)
+            if (backdrop == 2 && image == null) {
+                AssistChip(onClick = onPickImage, label = { Text("Use a screenshot") }, colors = colors)
+            }
+        }
     }
 }
 
 // ---------------------------------------------------------------- faces
 
 @Composable
-private fun FacesTab(theme: Theme, lightBackground: Boolean, onChange: (Theme) -> Unit) {
+private fun FacesTab(theme: Theme, light: Boolean, onChange: (Theme) -> Unit) {
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
-    val env = remember(lightBackground) { RenderEnvFactory.create(context, lightBackground) }
+    val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
     for (face in FaceRegistry.faces) {
         Text(
@@ -210,22 +308,17 @@ private fun FacesTab(theme: Theme, lightBackground: Boolean, onChange: (Theme) -
             for (variant in face.variants) {
                 val selected = theme.clock.face == face.id && theme.clock.variant == variant.id
                 val sample = ThemeEdits.withFace(theme, face, variant.id).copy(container = null)
-                val bitmap = remember(sample.clock, lightBackground) {
-                    renderer.render(sample, 320, 320, env)
+                val bitmap = remember(sample.clock, light) { renderer.render(sample, 320, 320, env) }
+                FaceThumb(label = variant.label, selected = selected, image = bitmap, light = light) {
+                    onChange(ThemeEdits.withFace(theme, face, variant.id))
                 }
-                FaceThumb(
-                    label = variant.label,
-                    selected = selected,
-                    image = bitmap,
-                    light = lightBackground,
-                ) { onChange(ThemeEdits.withFace(theme, face, variant.id)) }
             }
         }
     }
 }
 
 @Composable
-private fun FaceThumb(label: String, selected: Boolean, image: android.graphics.Bitmap, light: Boolean, onClick: () -> Unit) {
+private fun FaceThumb(label: String, selected: Boolean, image: Bitmap, light: Boolean, onClick: () -> Unit) {
     val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -255,83 +348,235 @@ private fun FaceThumb(label: String, selected: Boolean, image: android.graphics.
 
 // ---------------------------------------------------------------- style
 
+private val LINKABLE_ROLES = setOf("dots", "markers", "hands", "text")
+private val ALPHA_ROLES = setOf("dots", "markers", "card")
+
+private fun roleColor(theme: Theme, role: String): ColorSpec {
+    val c = theme.clock
+    return when (role) {
+        "dots" -> c.dotColor
+        "markers" -> c.markerColor
+        "hands" -> c.hands.minute.color
+        "accent" -> c.accent
+        "text" -> c.textColor
+        else -> c.cardColor
+    }
+}
+
+private fun withRole(theme: Theme, role: String, color: ColorSpec, linked: Boolean): Theme {
+    if (linked && role in LINKABLE_ROLES) {
+        var t = ThemeEdits.withInk(theme, ColorSpec(color.hex, theme.clock.dotColor.alpha))
+        // Opacity belongs to one role only, even when the hue is shared.
+        if (role == "dots") t = t.copy(clock = t.clock.copy(dotColor = t.clock.dotColor.copy(alpha = color.alpha)))
+        if (role == "markers") t = t.copy(clock = t.clock.copy(markerColor = t.clock.markerColor.copy(alpha = color.alpha)))
+        return t
+    }
+    val clock = theme.clock
+    return theme.copy(
+        clock = when (role) {
+            "dots" -> clock.copy(dotColor = color)
+            "markers" -> clock.copy(markerColor = color)
+            "hands" -> {
+                val solid = color.copy(alpha = 1f)
+                val halo = if (ThemeEdits.isLight(color.hex)) "#000000" else "#FFFFFF"
+                clock.copy(
+                    hands = clock.hands.copy(
+                        hour = clock.hands.hour.copy(color = solid),
+                        minute = clock.hands.minute.copy(color = solid),
+                        halo = clock.hands.halo.copy(hex = halo),
+                    ),
+                )
+            }
+            "accent" -> clock.copy(accent = color)
+            "text" -> clock.copy(textColor = color)
+            else -> clock.copy(cardColor = color)
+        },
+    )
+}
+
+private fun initiallyLinked(theme: Theme): Boolean {
+    val c = theme.clock
+    return c.dotColor.hex.equals(c.markerColor.hex, ignoreCase = true) &&
+        c.dotColor.hex.equals(c.hands.minute.color.hex, ignoreCase = true) &&
+        c.dotColor.hex.equals(c.textColor.hex, ignoreCase = true)
+}
+
+private fun resolutionOptions(face: FaceInfo): List<Pair<String, String>> {
+    val base = listOf("auto" to "Auto", "low" to "Coarse", "medium" to "Medium", "high" to "Fine", "ultra" to "Ultra")
+    return if (face.id == "dot-matrix") listOf("auto" to "Auto", "classic" to "Classic") + base.drop(1) else base
+}
+
 @Composable
 private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     val clock = theme.clock
     val face: FaceInfo = FaceRegistry.info(clock.face)
     val caps = face.capabilities
+    var linked by rememberSaveable { mutableStateOf(initiallyLinked(theme)) }
     val systemColors = clock.useSystemColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isFlip = "cards" in caps
 
-    SectionTitle("Variant")
-    ChipRow(
-        options = face.variants.map { it.id to it.label },
-        selected = clock.variant,
-        onSelect = { onChange(ThemeEdits.withFace(theme, face, it)) },
-    )
-
-    SectionTitle("Colors")
-    if (systemColors) {
-        Text(
-            "Material You colors are on, so ink and accent follow your wallpaper. Turn that off in Behavior to pick your own.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    ColorField("Ink", clock.dotColor, onChange = { onChange(ThemeEdits.withInk(theme, it)) })
-    ColorField("Accent", clock.accent, onChange = { onChange(theme.copy(clock = clock.copy(accent = it))) })
-    if ("cards" in caps) {
-        ColorField(
-            "Card color",
-            clock.cardColor,
-            onChange = { onChange(theme.copy(clock = clock.copy(cardColor = it))) },
-            presets = listOf("#1E1E1E", "#000000", "#2B2B3A", "#3A2A2A", "#F2EFE6", "#FFFFFF", "#FF5A36"),
-            showAlpha = true,
-        )
-    }
-
-    val hasDots = caps.any { it.startsWith("dot") || it == "clarity" }
-    if (hasDots) SectionTitle("Dots")
-    if ("dotShape" in caps) {
+    SettingsCard("Variant") {
         ChipRow(
-            options = listOf("circle" to "Circle", "square" to "Square", "diamond" to "Diamond", "ring" to "Ring"),
-            selected = clock.options.dotShape,
-            onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(dotShape = it)))) },
+            options = face.variants.map { it.id to it.label },
+            selected = clock.variant,
+            onSelect = { onChange(ThemeEdits.withFace(theme, face, it)) },
         )
     }
-    if ("dotSize" in caps) {
-        LabeledSlider("Dot size", clock.options.dotSize, 0.5f..2f, "%.1f×".format(clock.options.dotSize)) {
-            onChange(theme.copy(clock = clock.copy(options = clock.options.copy(dotSize = it))))
+
+    SettingsCard("Colors", subtitle = "Pick a ready-made scheme, or set each color yourself.") {
+        if (systemColors) {
+            Text(
+                "Material You colors are on, so these follow your wallpaper. Turn that off in Behavior to use your own.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+        val inkHex = if (isFlip) clock.textColor.hex else clock.dotColor.hex
+        SchemeRow(
+            schemes = if (isFlip) FlipSchemes else InkSchemes,
+            isSelected = { s ->
+                inkHex.equals(s.ink, ignoreCase = true) &&
+                    clock.accent.hex.equals(s.accent, ignoreCase = true) &&
+                    (s.card == null || clock.cardColor.hex.equals(s.card, ignoreCase = true))
+            },
+            onPick = { s ->
+                var t = ThemeEdits.withInk(theme, ColorSpec(s.ink, clock.dotColor.alpha))
+                t = t.copy(clock = t.clock.copy(accent = ColorSpec(s.accent, clock.accent.alpha)))
+                if (s.card != null) t = t.copy(clock = t.clock.copy(cardColor = t.clock.cardColor.copy(hex = s.card)))
+                onChange(t)
+            },
+        )
+        if (face.colorRoles.count { it.role in LINKABLE_ROLES } > 1) {
+            SwitchRow(
+                title = "One color for everything",
+                subtitle = "Changing one of the colors below changes them all, except the center dot.",
+                checked = linked,
+                onChecked = { linked = it },
+            )
+        }
+        for (role in face.colorRoles) {
+            ColorRowSheet(
+                label = role.label,
+                hint = role.hint,
+                color = roleColor(theme, role.role),
+                showAlpha = role.role in ALPHA_ROLES,
+                onChange = { onChange(withRole(theme, role.role, it, linked)) },
+            )
         }
     }
-    if ("dotSpacing" in caps) {
-        LabeledSlider("Dot spacing", clock.options.dotSpacing, 0.03f..0.1f, "%.0f%%".format(clock.options.dotSpacing * 100f)) {
-            onChange(theme.copy(clock = clock.copy(options = clock.options.copy(dotSpacing = it))))
+
+    if (caps.any { it.startsWith("dot") || it == "clarity" || it == "resolution" }) {
+        SettingsCard("Dots") {
+            if ("dotShape" in caps) {
+                ChipRow(
+                    options = listOf("circle" to "Circle", "square" to "Square", "diamond" to "Diamond", "ring" to "Ring"),
+                    selected = clock.options.dotShape,
+                    onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(dotShape = it)))) },
+                )
+            }
+            if ("resolution" in caps) {
+                Text("Dot density", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                ChipRow(
+                    options = resolutionOptions(face),
+                    selected = clock.options.resolution,
+                    onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(resolution = it)))) },
+                )
+                Text(
+                    "More dots keep the digits sharp on a big widget. Auto picks for you.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if ("dotSize" in caps) {
+                LabeledSlider("Dot size", clock.options.dotSize, 0.5f..2f, "%.1f×".format(clock.options.dotSize), default = 1f) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(dotSize = it))))
+                }
+            }
+            if ("dotSpacing" in caps) {
+                LabeledSlider("Dot spacing", clock.options.dotSpacing, 0.03f..0.1f, "%.0f%%".format(clock.options.dotSpacing * 100f), default = 0.045f) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(dotSpacing = it))))
+                }
+            }
+            if ("clarity" in caps) {
+                LabeledSlider("Clarity (halftone to plain)", clock.options.clarity, 0f..1f, "%.0f%%".format(clock.options.clarity * 100f), default = 0.6f) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(clarity = it))))
+                }
+            }
         }
     }
-    if ("clarity" in caps) {
-        LabeledSlider("Clarity (halftone to plain)", clock.options.clarity, 0f..1f, "%.0f%%".format(clock.options.clarity * 100f)) {
-            onChange(theme.copy(clock = clock.copy(options = clock.options.copy(clarity = it))))
+
+    if ("ringWidth" in caps) {
+        SettingsCard("Rings") {
+            LabeledSlider("Ring thickness", clock.options.ringWidth, 0.02f..0.12f, "%.1f%%".format(clock.options.ringWidth * 100f), default = 0.05f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(ringWidth = it))))
+            }
         }
     }
 
     if ("markers" in caps) {
-        SectionTitle("Hour markers")
-        ChipRow(
-            options = listOf("dots" to "Dots", "bars" to "Bars", "numerals" to "Numbers", "none" to "None"),
-            selected = clock.markerStyle,
-            onSelect = { onChange(theme.copy(clock = clock.copy(markerStyle = it))) },
-        )
+        SettingsCard("Hour markers") {
+            ChipRow(
+                options = listOf("dots" to "Dots", "bars" to "Bars", "numerals" to "Numbers", "none" to "None"),
+                selected = clock.markerStyle,
+                onSelect = { onChange(theme.copy(clock = clock.copy(markerStyle = it))) },
+            )
+            if (clock.markerStyle != "none") {
+                LabeledSlider("Opacity", clock.markerColor.alpha, 0.1f..1f, "%.0f%%".format(clock.markerColor.alpha * 100f), default = 1f) {
+                    onChange(theme.copy(clock = clock.copy(markerColor = clock.markerColor.copy(alpha = it))))
+                }
+            }
+        }
     }
+
     if ("hands" in caps) {
-        SectionTitle("Hands")
-        ChipRow(
-            options = listOf("rounded" to "Rounded", "tapered" to "Tapered", "needle" to "Needle", "bar" to "Bar"),
-            selected = clock.hands.style,
-            onSelect = { onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(style = it)))) },
-        )
-        val thickness = ThemeEdits.handThickness(theme)
-        LabeledSlider("Thickness", thickness, 0.5f..2.5f, "%.1f×".format(thickness)) {
-            onChange(ThemeEdits.withHandThickness(theme, it))
+        SettingsCard("Hands") {
+            ChipRow(
+                options = listOf("rounded" to "Rounded", "tapered" to "Tapered", "needle" to "Needle", "bar" to "Bar"),
+                selected = clock.hands.style,
+                onSelect = { onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(style = it)))) },
+            )
+            val thickness = ThemeEdits.handThickness(theme)
+            LabeledSlider("Thickness", thickness, 0.5f..2.5f, "%.1f×".format(thickness), default = 1f) {
+                onChange(ThemeEdits.withHandThickness(theme, it))
+            }
+            val outlineDefault = if (clock.face == "line-art") 0f else 0.55f
+            LabeledSlider(
+                "Outline strength",
+                clock.hands.halo.alpha,
+                0f..1f,
+                "%.0f%%".format(clock.hands.halo.alpha * 100f),
+                default = outlineDefault,
+            ) {
+                onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(halo = clock.hands.halo.copy(alpha = it)))))
+            }
+            Text(
+                "The thin outline around hands and markers that keeps them readable on busy wallpapers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if ("leadingZero" in caps || "date" in caps) {
+        SettingsCard("Time") {
+            if ("leadingZero" in caps) {
+                SwitchRow(
+                    title = "Leading zero",
+                    subtitle = "Show 09:05 instead of 9:05 in 12 hour mode.",
+                    checked = clock.leadingZero,
+                    onChecked = { onChange(theme.copy(clock = clock.copy(leadingZero = it))) },
+                )
+            }
+            if ("date" in caps) {
+                SwitchRow(
+                    title = "Show the date",
+                    subtitle = "Weekday and date under the time.",
+                    checked = clock.showDate,
+                    onChecked = { onChange(theme.copy(clock = clock.copy(showDate = it))) },
+                )
+            }
         }
     }
 }
@@ -341,81 +586,85 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
 @Composable
 private fun ContainerTab(theme: Theme, onChange: (Theme) -> Unit) {
     val container = theme.container
-    SwitchRow(
-        title = "Show a container behind the clock",
-        subtitle = "Off keeps the widget fully transparent.",
-        checked = container != null,
-        onChecked = { on -> onChange(theme.copy(container = if (on) Container() else null)) },
-    )
+    SettingsCard("Container") {
+        SwitchRow(
+            title = "Show a container behind the clock",
+            subtitle = "Off keeps the widget fully transparent.",
+            checked = container != null,
+            onChecked = { on -> onChange(theme.copy(container = if (on) Container() else null)) },
+        )
+    }
     if (container == null) return
 
     fun edit(change: (Container) -> Container) = onChange(theme.copy(container = change(container)))
 
-    SectionTitle("Shape")
-    ChipRow(
-        options = listOf("roundedRect" to "Rounded", "circle" to "Circle", "pill" to "Pill"),
-        selected = container.shape.type,
-        onSelect = { type -> edit { it.copy(shape = it.shape.copy(type = type)) } },
-    )
-    if (container.shape.type == "roundedRect") {
-        LabeledSlider("Corner radius", container.shape.radius, 0f..0.5f, "%.0f%%".format(container.shape.radius * 100f)) { value ->
-            edit { it.copy(shape = it.shape.copy(radius = value)) }
-        }
-    }
-    LabeledSlider("Space around the clock", container.padding, 0f..0.2f, "%.0f%%".format(container.padding * 100f)) { value ->
-        edit { it.copy(padding = value) }
-    }
-
-    SectionTitle("Fill")
-    ChipRow(
-        options = listOf("solid" to "Solid", "linear" to "Gradient"),
-        selected = container.fill.type,
-        onSelect = { type ->
-            edit {
-                val fill = it.fill
-                val colors = if (type == "linear" && fill.colors.size < 2) {
-                    listOf(fill.color, fill.color.copy(hex = "#3A2A5C"))
-                } else {
-                    fill.colors
-                }
-                it.copy(fill = fill.copy(type = type, colors = colors))
+    SettingsCard("Shape") {
+        ChipRow(
+            options = listOf("roundedRect" to "Rounded", "circle" to "Circle", "pill" to "Pill"),
+            selected = container.shape.type,
+            onSelect = { type -> edit { it.copy(shape = it.shape.copy(type = type)) } },
+        )
+        if (container.shape.type == "roundedRect") {
+            LabeledSlider("Corner radius", container.shape.radius, 0f..0.5f, "%.0f%%".format(container.shape.radius * 100f), default = 0.12f) { value ->
+                edit { it.copy(shape = it.shape.copy(radius = value)) }
             }
-        },
-    )
-    val fillPresets = listOf("#121212", "#000000", "#1F2A44", "#3A2A5C", "#F2EFE6", "#FFFFFF", "#FF5A36", "#2E7D5B")
-    if (container.fill.type == "linear" && container.fill.colors.size >= 2) {
-        ColorField("Start color", container.fill.colors[0], presets = fillPresets, showAlpha = true, onChange = { c ->
-            edit { it.copy(fill = it.fill.copy(colors = listOf(c) + it.fill.colors.drop(1))) }
-        })
-        ColorField("End color", container.fill.colors[1], presets = fillPresets, showAlpha = true, onChange = { c ->
-            edit { it.copy(fill = it.fill.copy(colors = listOf(it.fill.colors[0], c) + it.fill.colors.drop(2))) }
-        })
-        LabeledSlider("Angle", container.fill.angle, 0f..360f, "%.0f°".format(container.fill.angle)) { value ->
-            edit { it.copy(fill = it.fill.copy(angle = value)) }
         }
-    } else {
-        ColorField("Color", container.fill.color, presets = fillPresets, showAlpha = true, onChange = { c ->
-            edit { it.copy(fill = it.fill.copy(color = c)) }
-        })
-    }
-    LabeledSlider("Overall opacity", container.opacity, 0f..1f, "%.0f%%".format(container.opacity * 100f)) { value ->
-        edit { it.copy(opacity = value) }
+        LabeledSlider("Space around the clock", container.padding, 0f..0.2f, "%.0f%%".format(container.padding * 100f), default = 0.04f) { value ->
+            edit { it.copy(padding = value) }
+        }
     }
 
-    SectionTitle("Outline")
-    SwitchRow(
-        title = "Outline",
-        checked = container.outline != null,
-        onChecked = { on -> edit { it.copy(outline = if (on) Outline() else null) } },
-    )
-    val outline = container.outline
-    if (outline != null) {
-        LabeledSlider("Width", outline.width, 0.002f..0.03f, "%.1f%%".format(outline.width * 100f)) { value ->
-            edit { it.copy(outline = outline.copy(width = value)) }
+    SettingsCard("Fill") {
+        ChipRow(
+            options = listOf("solid" to "Solid", "linear" to "Gradient"),
+            selected = container.fill.type,
+            onSelect = { type ->
+                edit {
+                    val fill = it.fill
+                    val colors = if (type == "linear" && fill.colors.size < 2) {
+                        listOf(fill.color, fill.color.copy(hex = "#3A2A5C"))
+                    } else {
+                        fill.colors
+                    }
+                    it.copy(fill = fill.copy(type = type, colors = colors))
+                }
+            },
+        )
+        if (container.fill.type == "linear" && container.fill.colors.size >= 2) {
+            ColorRowSheet("Start color", "Where the gradient begins", container.fill.colors[0], showAlpha = true, onChange = { c ->
+                edit { it.copy(fill = it.fill.copy(colors = listOf(c) + it.fill.colors.drop(1))) }
+            })
+            ColorRowSheet("End color", "Where the gradient ends", container.fill.colors[1], showAlpha = true, onChange = { c ->
+                edit { it.copy(fill = it.fill.copy(colors = listOf(it.fill.colors[0], c) + it.fill.colors.drop(2))) }
+            })
+            LabeledSlider("Angle", container.fill.angle, 0f..360f, "%.0f°".format(container.fill.angle), default = 45f) { value ->
+                edit { it.copy(fill = it.fill.copy(angle = value)) }
+            }
+        } else {
+            ColorRowSheet("Color", "The container's background", container.fill.color, showAlpha = true, onChange = { c ->
+                edit { it.copy(fill = it.fill.copy(color = c)) }
+            })
         }
-        ColorField("Outline color", outline.color, presets = fillPresets + "#FFFFFF", showAlpha = true, onChange = { c ->
-            edit { it.copy(outline = outline.copy(color = c)) }
-        })
+        LabeledSlider("Overall opacity", container.opacity, 0f..1f, "%.0f%%".format(container.opacity * 100f), default = 1f) { value ->
+            edit { it.copy(opacity = value) }
+        }
+    }
+
+    SettingsCard("Outline") {
+        SwitchRow(
+            title = "Outline",
+            checked = container.outline != null,
+            onChecked = { on -> edit { it.copy(outline = if (on) Outline() else null) } },
+        )
+        val outline = container.outline
+        if (outline != null) {
+            LabeledSlider("Width", outline.width, 0.002f..0.03f, "%.1f%%".format(outline.width * 100f), default = 0.006f) { value ->
+                edit { it.copy(outline = outline.copy(width = value)) }
+            }
+            ColorRowSheet("Outline color", "The line around the container", outline.color, showAlpha = true, onChange = { c ->
+                edit { it.copy(outline = outline.copy(color = c)) }
+            })
+        }
     }
 
     Text(
@@ -429,47 +678,63 @@ private fun ContainerTab(theme: Theme, onChange: (Theme) -> Unit) {
 // ---------------------------------------------------------------- behavior
 
 @Composable
-private fun BehaviorTab(theme: Theme, onChange: (Theme) -> Unit) {
+private fun BehaviorTab(
+    theme: Theme,
+    hasImage: Boolean,
+    onPickImage: () -> Unit,
+    onClearImage: () -> Unit,
+    onChange: (Theme) -> Unit,
+) {
     val clock = theme.clock
     val behavior = theme.behavior
 
-    SectionTitle("When you tap the widget")
-    ChipRow(
-        options = listOf("open-settings" to "Open settings", "none" to "Do nothing"),
-        selected = behavior.tapAction,
-        onSelect = { onChange(theme.copy(behavior = behavior.copy(tapAction = it))) },
-    )
+    SettingsCard("When you tap the widget") {
+        ChipRow(
+            options = listOf("open-settings" to "Open settings", "none" to "Do nothing"),
+            selected = behavior.tapAction,
+            onSelect = { onChange(theme.copy(behavior = behavior.copy(tapAction = it))) },
+        )
+    }
 
-    SectionTitle("Time format")
-    ChipRow(
-        options = listOf("system" to "Follow phone", "12h" to "12 hour", "24h" to "24 hour"),
-        selected = clock.timeFormat,
-        onSelect = { onChange(theme.copy(clock = clock.copy(timeFormat = it))) },
-    )
+    SettingsCard("Time format") {
+        ChipRow(
+            options = listOf("system" to "Follow phone", "12h" to "12 hour", "24h" to "24 hour"),
+            selected = clock.timeFormat,
+            onSelect = { onChange(theme.copy(clock = clock.copy(timeFormat = it))) },
+        )
+    }
 
-    SectionTitle("Colors and wallpaper")
-    SwitchRow(
-        title = "Adapt to the wallpaper",
-        subtitle = "Switches light ink to dark ink on a light wallpaper. Not used with a container or the flip clock.",
-        checked = clock.autoContrast,
-        onChecked = { onChange(theme.copy(clock = clock.copy(autoContrast = it))) },
-    )
-    val canUseSystem = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    SwitchRow(
-        title = "Material You colors",
-        subtitle = if (canUseSystem) {
-            "Ink and accent follow your wallpaper colors."
-        } else {
-            "Needs Android 12 or later."
-        },
-        checked = clock.useSystemColors && canUseSystem,
-        enabled = canUseSystem,
-        onChecked = { onChange(theme.copy(clock = clock.copy(useSystemColors = it))) },
-    )
-    Text(
-        "The widget checks your wallpaper once a minute, so it follows a wallpaper change within a minute.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp),
-    )
+    SettingsCard("Colors and wallpaper") {
+        SwitchRow(
+            title = "Adapt to the wallpaper",
+            subtitle = "Switches light ink to dark ink on a light wallpaper. Not used with a container or the flip clock.",
+            checked = clock.autoContrast,
+            onChecked = { onChange(theme.copy(clock = clock.copy(autoContrast = it))) },
+        )
+        val canUseSystem = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        SwitchRow(
+            title = "Material You colors",
+            subtitle = if (canUseSystem) "Ink and accent follow your wallpaper colors." else "Needs Android 12 or later.",
+            checked = clock.useSystemColors && canUseSystem,
+            enabled = canUseSystem,
+            onChecked = { onChange(theme.copy(clock = clock.copy(useSystemColors = it))) },
+        )
+        Text(
+            "The widget checks your wallpaper once a minute, so it follows a wallpaper change within a minute.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+
+    SettingsCard(
+        "Preview picture",
+        subtitle = "Choose a screenshot of your home screen to see the clock on your real wallpaper. " +
+            "It stays on this phone and is only used for this preview.",
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onPickImage) { Text(if (hasImage) "Change picture" else "Choose picture") }
+            if (hasImage) OutlinedButton(onClick = onClearImage) { Text("Remove") }
+        }
+    }
 }

@@ -17,7 +17,7 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme) {
+    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val clock = theme.clock
         val size = min(area.width(), area.height())
         val cx = area.centerX()

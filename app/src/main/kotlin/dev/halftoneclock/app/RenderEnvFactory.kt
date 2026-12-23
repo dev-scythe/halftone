@@ -7,6 +7,9 @@ import android.os.Build
 import android.text.format.DateFormat
 import dev.halftoneclock.renderer.ClockTime
 import dev.halftoneclock.renderer.RenderEnv
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Collects what the renderer needs to know about the phone right now. */
 object RenderEnvFactory {
@@ -22,7 +25,15 @@ object RenderEnvFactory {
         }
     }
 
-    fun create(context: Context, lightWallpaper: Boolean): RenderEnv {
+    private fun dateText(): String = try {
+        val locale = Locale.getDefault()
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale).format(Date())
+    } catch (e: Exception) {
+        ""
+    }
+
+    /** @param density pixels per dp of the bitmap that will be drawn; defaults to the screen density */
+    fun create(context: Context, lightWallpaper: Boolean, density: Float = context.resources.displayMetrics.density): RenderEnv {
         var ink: Int? = null
         var accent: Int? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -44,9 +55,11 @@ object RenderEnvFactory {
             lightWallpaper = lightWallpaper,
             systemInk = ink,
             systemAccent = accent,
+            density = density,
+            dateText = dateText(),
         )
     }
 
     /** The environment for the real widget on the home screen. */
-    fun forWidget(context: Context): RenderEnv = create(context, detectLightWallpaper(context))
+    fun forWidget(context: Context, density: Float): RenderEnv = create(context, detectLightWallpaper(context), density)
 }

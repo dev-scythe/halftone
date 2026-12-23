@@ -34,10 +34,12 @@ class ConfigureActivity : ComponentActivity() {
         }
 
         val initial: Theme = ThemeStore.load(this, widgetId)
+        val widgetDp = ClockWidgetProvider.widgetSizeDp(this, AppWidgetManager.getInstance(this), widgetId)
         setContent {
             HalftoneTheme {
                 EditorScreen(
                     initial = initial,
+                    widgetDp = widgetDp,
                     onSave = { save(it) },
                     onCancel = { finish() },
                 )

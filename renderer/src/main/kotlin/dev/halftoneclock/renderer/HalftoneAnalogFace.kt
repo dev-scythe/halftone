@@ -3,10 +3,12 @@ package dev.halftoneclock.renderer
 import android.graphics.Canvas
 import android.graphics.RectF
 import dev.halftoneclock.settings.Theme
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Analog clock whose dial is a halftone dot field.
@@ -17,11 +19,13 @@ import kotlin.math.pow
  * - "bottom": dots grow from the top toward the bottom
  * - "ring": a band of dots around an empty middle, the easiest to read
  *
- * Hands and markers have a halo so the time stays readable on any wallpaper.
+ * With the "dots" marker style, the hour markers are part of the dot field: the grid dot at each
+ * hour position becomes a larger marker dot, and the dots around the main four are cleared.
+ * The other marker styles (bars, numerals) are drawn over the dial with a halo.
  */
 internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
 
-    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme) {
+    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val clock = theme.clock
         val opt = clock.options
         val size = min(area.width(), area.height())
@@ -35,10 +39,30 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         val cornerSpan = radius * 2f * 1.4142135f
         val color = clock.dotColor.toArgb(1f - 0.55f * opt.clarity)
         val painter = DotPainter(opt.dotShape)
-
         val steps = ceil(radius / spacing).toInt()
+
+        // Marker cells: where the hour markers sit on the grid. Map of cell to "major".
+        val integrated = clock.markerStyle == "dots"
+        val markerCells = HashMap<Long, Boolean>()
+        val cleared = HashSet<Long>()
+        val markerRing = radius * 0.82f
+        if (integrated) {
+            for (k in 0 until 12) {
+                val major = k % 3 == 0
+                val i = ((markerRing * sinDeg(k * 30f)) / spacing).roundToInt()
+                val j = ((-markerRing * cosDeg(k * 30f)) / spacing).roundToInt()
+                markerCells[key(i, j)] = major
+                cleared.add(key(i, j))
+                if (major) {
+                    cleared.add(key(i + 1, j)); cleared.add(key(i - 1, j))
+                    cleared.add(key(i, j + 1)); cleared.add(key(i, j - 1))
+                }
+            }
+        }
+
         for (i in -steps..steps) {
             for (j in -steps..steps) {
+                if (key(i, j) in cleared) continue
                 val x = cx + i * spacing
                 val y = cy + j * spacing
                 val d = hypot(x - cx, y - cy)
@@ -61,8 +85,20 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             }
         }
 
-        AnalogParts(theme).drawMarkers(canvas, cx, cy, size, radius * if (clock.markerStyle == "numerals") 0.78f else 0.82f)
+        if (integrated) {
+            val markerColor = clock.markerColor.toArgb()
+            for ((cell, major) in markerCells) {
+                val i = (cell shr 32).toInt()
+                val j = cell.toInt()
+                val r = spacing * if (major) 0.8f else 0.58f
+                painter.draw(canvas, cx + i * spacing, cy + j * spacing, r * opt.dotSize.coerceIn(0.7f, 1.4f), markerColor)
+            }
+        } else {
+            AnalogParts(theme).drawMarkers(canvas, cx, cy, size, radius * if (clock.markerStyle == "numerals") 0.78f else 0.82f)
+        }
     }
+
+    private fun key(i: Int, j: Int): Long = (i.toLong() shl 32) or (j.toLong() and 0xFFFFFFFFL)
 
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val size = min(area.width(), area.height())

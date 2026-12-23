@@ -115,4 +115,31 @@ class ThemeCodecTest {
         val theme = ThemeCodec.decode("""{"clock":{"cardColor":{"hex":"#000000","alpha":-2}}}""")
         assertEquals(0f, theme.clock.cardColor.alpha)
     }
+
+    @Test
+    fun decodeOrNullReturnsNullForBrokenOrBlankInput() {
+        assertNull(ThemeCodec.decodeOrNull("{ nope"))
+        assertNull(ThemeCodec.decodeOrNull(""))
+        assertNull(ThemeCodec.decodeOrNull(null))
+        assertEquals("corner", ThemeCodec.decodeOrNull("""{"clock":{"variant":"corner"}}""")?.clock?.variant)
+    }
+
+    @Test
+    fun resolutionAndRingWidthAreSanitized() {
+        val theme = ThemeCodec.decode(
+            """{"clock":{"options":{"resolution":"megapixel","ringWidth":9}}}""",
+        )
+        assertEquals("auto", theme.clock.options.resolution)
+        assertEquals(0.12f, theme.clock.options.ringWidth)
+        val ok = ThemeCodec.decode("""{"clock":{"options":{"resolution":"ultra","ringWidth":0.03}}}""")
+        assertEquals("ultra", ok.clock.options.resolution)
+    }
+
+    @Test
+    fun milestone1FilesGetDefaultsForNewFields() {
+        val theme = ThemeCodec.decode("""{"clock":{"face":"ring","variant":"arcs"}}""")
+        assertEquals(false, theme.clock.leadingZero)
+        assertEquals(false, theme.clock.showDate)
+        assertEquals("auto", theme.clock.options.resolution)
+    }
 }

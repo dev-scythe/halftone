@@ -18,6 +18,7 @@ class ClockRenderer {
     private var cachedTheme: Theme? = null
     private var cachedWidth = 0
     private var cachedHeight = 0
+    private var cachedDensity = 0f
     private var cachedStatic: Bitmap? = null
 
     /**
@@ -32,7 +33,7 @@ class ClockRenderer {
         val face = FaceRegistry.find(theme.clock)
         val area = faceArea(theme, w, h)
 
-        val staticLayer = staticLayer(theme, w, h, face, area)
+        val staticLayer = staticLayer(theme, w, h, face, area, env)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(staticLayer, 0f, 0f, null)
@@ -40,18 +41,19 @@ class ClockRenderer {
         return out
     }
 
-    private fun staticLayer(theme: Theme, w: Int, h: Int, face: FaceRenderer, area: RectF): Bitmap {
+    private fun staticLayer(theme: Theme, w: Int, h: Int, face: FaceRenderer, area: RectF, env: RenderEnv): Bitmap {
         val cached = cachedStatic
-        if (cached != null && !cached.isRecycled && cachedTheme == theme && cachedWidth == w && cachedHeight == h) {
+        if (cached != null && !cached.isRecycled && cachedTheme == theme && cachedWidth == w && cachedHeight == h && cachedDensity == env.density) {
             return cached
         }
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         theme.container?.let { ContainerPainter.draw(canvas, w.toFloat(), h.toFloat(), it) }
-        face.drawStatic(canvas, area, theme)
+        face.drawStatic(canvas, area, theme, env)
         cachedTheme = theme
         cachedWidth = w
         cachedHeight = h
+        cachedDensity = env.density
         cachedStatic = bitmap
         return bitmap
     }

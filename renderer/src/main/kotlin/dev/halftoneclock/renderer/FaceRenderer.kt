@@ -14,18 +14,22 @@ import dev.halftoneclock.settings.Theme
  * The same face can later draw straight onto a live screen for the desk clock mode.
  */
 interface FaceRenderer {
-    fun drawStatic(canvas: Canvas, area: RectF, theme: Theme)
+    fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv)
     fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv)
 }
 
 data class VariantInfo(val id: String, val label: String)
 
+/** One color the user can change on a face, with a plain-words hint about what it affects. */
+data class ColorRoleInfo(val role: String, val label: String, val hint: String)
+
 /**
  * What the settings screen needs to know about a face.
  *
  * @param capabilities which controls make sense: "dotShape", "dotSize", "dotSpacing", "clarity",
- *   "hands", "markers", "text", "cards"
- * @param defaultOptions halftone options applied when the user switches to this face
+ *   "resolution", "hands", "markers", "text", "cards", "ringWidth", "leadingZero", "date"
+ * @param colorRoles the colors to offer, in order. Roles: dots, markers, hands, accent, text, card
+ * @param onSelect adjusts a clock when the user switches to this face (default options and the like)
  */
 data class FaceInfo(
     val id: String,
@@ -34,12 +38,16 @@ data class FaceInfo(
     val kind: String,
     val variants: List<VariantInfo>,
     val capabilities: Set<String>,
-    val defaultOptions: FaceOptions = FaceOptions(),
+    val colorRoles: List<ColorRoleInfo>,
+    val onSelect: (Clock) -> Clock = { it },
 ) {
     val defaultVariant: String get() = variants.first().id
 }
 
 object FaceRegistry {
+
+    private fun haloAlpha(c: Clock, alpha: Float): Clock =
+        c.copy(hands = c.hands.copy(halo = c.hands.halo.copy(alpha = alpha)))
 
     val faces: List<FaceInfo> = listOf(
         FaceInfo(
@@ -53,6 +61,13 @@ object FaceRegistry {
                 VariantInfo("ring", "Ring"),
             ),
             capabilities = setOf("dotShape", "dotSize", "dotSpacing", "clarity", "hands", "markers"),
+            colorRoles = listOf(
+                ColorRoleInfo("dots", "Dial dots", "The halftone pattern of the dial"),
+                ColorRoleInfo("markers", "Hour markers", "The twelve hour positions"),
+                ColorRoleInfo("hands", "Hands", "Hour and minute hands"),
+                ColorRoleInfo("accent", "Center dot", "The small dot where the hands meet"),
+            ),
+            onSelect = { haloAlpha(it.copy(options = FaceOptions()), 0.55f) },
         ),
         FaceInfo(
             id = "halftone-digital",
@@ -63,8 +78,11 @@ object FaceRegistry {
                 VariantInfo("inline", "Inline"),
                 VariantInfo("stacked", "Stacked"),
             ),
-            capabilities = setOf("dotShape", "dotSize", "dotSpacing", "clarity"),
-            defaultOptions = FaceOptions(dotSpacing = 0.034f, clarity = 0.5f),
+            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero"),
+            colorRoles = listOf(
+                ColorRoleInfo("dots", "Dots", "The digits and the faint dots behind them"),
+            ),
+            onSelect = { it.copy(options = FaceOptions(clarity = 0.5f), leadingZero = false) },
         ),
         FaceInfo(
             id = "flip",
@@ -75,7 +93,12 @@ object FaceRegistry {
                 VariantInfo("horizontal", "Horizontal"),
                 VariantInfo("vertical", "Vertical"),
             ),
-            capabilities = setOf("text", "cards"),
+            capabilities = setOf("cards"),
+            colorRoles = listOf(
+                ColorRoleInfo("text", "Digits", "The numbers on the cards"),
+                ColorRoleInfo("card", "Cards", "The flip cards themselves"),
+            ),
+            onSelect = { it.copy(options = FaceOptions()) },
         ),
         FaceInfo(
             id = "dot-matrix",
@@ -85,8 +108,12 @@ object FaceRegistry {
                 VariantInfo("round", "Round"),
                 VariantInfo("square", "Square"),
             ),
-            capabilities = setOf("dotSize", "clarity"),
-            defaultOptions = FaceOptions(dotSize = 1f, clarity = 0.4f),
+            capabilities = setOf("dotSize", "resolution", "clarity", "leadingZero"),
+            colorRoles = listOf(
+                ColorRoleInfo("dots", "Lit dots", "The dots that make up the digits"),
+                ColorRoleInfo("accent", "Colon", "The colon between hours and minutes (classic resolution)"),
+            ),
+            onSelect = { it.copy(options = FaceOptions(clarity = 0.4f), leadingZero = true) },
         ),
         FaceInfo(
             id = "ring",
@@ -95,8 +122,17 @@ object FaceRegistry {
             variants = listOf(
                 VariantInfo("arcs", "Two rings"),
                 VariantInfo("single", "One ring"),
+                VariantInfo("fade", "Fade"),
+                VariantInfo("segments", "Segments"),
+                VariantInfo("dots", "Dots"),
             ),
-            capabilities = setOf("text"),
+            capabilities = setOf("ringWidth", "leadingZero", "date"),
+            colorRoles = listOf(
+                ColorRoleInfo("dots", "Minute ring", "The outer ring that shows minutes"),
+                ColorRoleInfo("accent", "Hour ring", "The inner ring that shows hours"),
+                ColorRoleInfo("text", "Time text", "The digits in the middle"),
+            ),
+            onSelect = { it.copy(options = FaceOptions(), leadingZero = false) },
         ),
         FaceInfo(
             id = "line-art",
@@ -107,6 +143,13 @@ object FaceRegistry {
                 VariantInfo("minimal", "Minimal"),
             ),
             capabilities = setOf("hands", "markers"),
+            colorRoles = listOf(
+                ColorRoleInfo("dots", "Outer ring", "The thin circle around the dial"),
+                ColorRoleInfo("markers", "Ticks and numbers", "Tick marks and hour numbers"),
+                ColorRoleInfo("hands", "Hands", "Hour and minute hands"),
+                ColorRoleInfo("accent", "Center dot", "The small dot where the hands meet"),
+            ),
+            onSelect = { haloAlpha(it.copy(options = FaceOptions()), 0f) },
         ),
     )
 

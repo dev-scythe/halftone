@@ -1,19 +1,27 @@
 package dev.halftoneclock.renderer
 
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import dev.halftoneclock.settings.Theme
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Digital time inside progress rings.
+ * Digital time inside progress rings. The outer ring shows minutes, the inner ring hours.
  *
  * Variants:
- * - "arcs": outer ring is the minute, inner ring is the hour (of twelve)
+ * - "arcs": two plain progress arcs
  * - "single": one ring for the minute
+ * - "fade": two arcs that fade out toward their tail, brightest at the current moment
+ * - "segments": sixty small dashes for minutes and twelve for hours, lit up to now
+ * - "dots": halftone dots around the rings that grow toward the current moment
+ *
+ * Optionally the weekday and date are drawn under the time.
  */
 internal class RingFace(private val variant: String) : FaceRenderer {
 
@@ -24,49 +32,154 @@ internal class RingFace(private val variant: String) : FaceRenderer {
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
     }
+    private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
     private val fitter = TextFitter(textPaint)
+    private val dateFitter = TextFitter(datePaint)
+    private val matrix = Matrix()
 
     private fun single() = variant == "single"
 
-    private fun ringRect(area: RectF, radius: Float) =
-        RectF(area.centerX() - radius, area.centerY() - radius, area.centerX() + radius, area.centerY() + radius)
+    private class Geometry(val cx: Float, val cy: Float, val width: Float, val outerR: Float, val innerR: Float, val size: Float)
 
-    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme) {
+    private fun geometry(area: RectF, theme: Theme): Geometry {
         val size = min(area.width(), area.height())
-        paint.color = theme.clock.dotColor.toArgb(0.2f)
-        if (single()) {
-            paint.strokeWidth = size * 0.07f
-            canvas.drawOval(ringRect(area, size * 0.44f), paint)
-        } else {
-            paint.strokeWidth = size * 0.055f
-            canvas.drawOval(ringRect(area, size * 0.45f), paint)
-            canvas.drawOval(ringRect(area, size * 0.355f), paint)
+        val w = size * theme.clock.options.ringWidth
+        val outer = size * 0.46f - w / 2f
+        val inner = outer - w - size * 0.035f
+        return Geometry(area.centerX(), area.centerY(), w, outer, inner, size)
+    }
+
+    private fun oval(g: Geometry, r: Float) = RectF(g.cx - r, g.cy - r, g.cx + r, g.cy + r)
+
+    // ------------------------------------------------------------ static
+
+    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
+        val g = geometry(area, theme)
+        val clock = theme.clock
+        val faint = clock.dotColor.toArgb(0.2f)
+        when (variant) {
+            "segments" -> {
+                paint.color = faint
+                dashes(canvas, g, g.outerR, 60, g.width * 0.25f, g.width)
+                if (!single()) dashes(canvas, g, g.innerR, 12, g.width * 0.45f, g.width)
+            }
+            "dots" -> {
+                val painter = DotPainter(clock.options.dotShape)
+                for (k in 0 until 60) painter.draw(canvas, px(g, g.outerR, k * 6f), py(g, g.outerR, k * 6f), g.width * 0.14f, faint)
+                for (k in 0 until 12) painter.draw(canvas, px(g, g.innerR, k * 30f), py(g, g.innerR, k * 30f), g.width * 0.2f, faint)
+            }
+            else -> {
+                paint.color = faint
+                paint.strokeWidth = g.width
+                canvas.drawOval(oval(g, g.outerR), paint)
+                if (!single()) canvas.drawOval(oval(g, g.innerR), paint)
+            }
         }
     }
 
+    private fun px(g: Geometry, r: Float, deg: Float) = g.cx + r * sinDeg(deg)
+    private fun py(g: Geometry, r: Float, deg: Float) = g.cy - r * cosDeg(deg)
+
+    private fun dash(canvas: Canvas, g: Geometry, r: Float, deg: Float, strokeW: Float, len: Float) {
+        paint.strokeWidth = strokeW
+        canvas.drawLine(
+            px(g, r - len / 2f, deg), py(g, r - len / 2f, deg),
+            px(g, r + len / 2f, deg), py(g, r + len / 2f, deg),
+            paint,
+        )
+    }
+
+    private fun dashes(canvas: Canvas, g: Geometry, r: Float, count: Int, strokeW: Float, len: Float) {
+        val step = 360f / count
+        for (k in 0 until count) dash(canvas, g, r, k * step, strokeW, len)
+    }
+
+    // ------------------------------------------------------------ dynamic
+
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
+        val g = geometry(area, theme)
         val clock = theme.clock
-        val size = min(area.width(), area.height())
         val time = env.time
-        val minuteSweep = max((time.minute + time.second / 60f) / 60f * 360f, 0.5f)
+        val minuteFraction = (time.minute + time.second / 60f) / 60f
+        val hourFraction = ((time.hour % 12) + time.minute / 60f) / 12f
+        val minuteColor = clock.dotColor.toArgb()
+        val hourColor = clock.accent.toArgb()
 
-        paint.color = clock.dotColor.toArgb()
-        if (single()) {
-            paint.strokeWidth = size * 0.07f
-            canvas.drawArc(ringRect(area, size * 0.44f), -90f, minuteSweep, false, paint)
-        } else {
-            paint.strokeWidth = size * 0.055f
-            canvas.drawArc(ringRect(area, size * 0.45f), -90f, minuteSweep, false, paint)
-            val hourSweep = max(((time.hour % 12) + time.minute / 60f) / 12f * 360f, 0.5f)
-            paint.color = clock.accent.toArgb()
-            canvas.drawArc(ringRect(area, size * 0.355f), -90f, hourSweep, false, paint)
+        when (variant) {
+            "fade" -> {
+                fadeArc(canvas, g, g.outerR, minuteFraction, minuteColor)
+                if (!single()) fadeArc(canvas, g, g.innerR, hourFraction, hourColor)
+            }
+            "segments" -> {
+                paint.color = minuteColor
+                for (k in 0..time.minute) dash(canvas, g, g.outerR, k * 6f, g.width * 0.25f, g.width)
+                paint.color = hourColor
+                for (k in 0..(time.hour % 12)) dash(canvas, g, g.innerR, k * 30f, g.width * 0.45f, g.width)
+            }
+            "dots" -> {
+                val painter = DotPainter(clock.options.dotShape)
+                val m = time.minute
+                for (k in 0..m) {
+                    val grow = 0.35f + 0.65f * (if (m == 0) 1f else k / m.toFloat())
+                    painter.draw(canvas, px(g, g.outerR, k * 6f), py(g, g.outerR, k * 6f), g.width * 0.5f * grow, minuteColor)
+                }
+                val h = time.hour % 12
+                for (k in 0..h) {
+                    val grow = 0.5f + 0.5f * (if (h == 0) 1f else k / h.toFloat())
+                    painter.draw(canvas, px(g, g.innerR, k * 30f), py(g, g.innerR, k * 30f), g.width * 0.6f * grow, hourColor)
+                }
+            }
+            else -> {
+                paint.shader = null
+                paint.strokeWidth = g.width
+                paint.color = minuteColor
+                canvas.drawArc(oval(g, g.outerR), -90f, max(minuteFraction * 360f, 0.5f), false, paint)
+                if (!single()) {
+                    paint.color = hourColor
+                    canvas.drawArc(oval(g, g.innerR), -90f, max(hourFraction * 360f, 0.5f), false, paint)
+                }
+            }
         }
+        drawTime(canvas, g, theme, env)
+    }
 
+    /** An arc that is transparent at its tail and fully colored at its head. */
+    private fun fadeArc(canvas: Canvas, g: Geometry, r: Float, fraction: Float, color: Int) {
+        val frac = fraction.coerceIn(0.002f, 1f)
+        val tail = Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))
+        val shader = SweepGradient(g.cx, g.cy, intArrayOf(tail, color, color), floatArrayOf(0f, frac, 1f))
+        // The gradient starts at three o'clock; turn it to start at twelve.
+        matrix.setRotate(-90f, g.cx, g.cy)
+        shader.setLocalMatrix(matrix)
+        paint.shader = shader
+        paint.strokeWidth = g.width
+        canvas.drawArc(oval(g, r), -90f, max(frac * 360f, 0.5f), false, paint)
+        paint.shader = null
+    }
+
+    private fun drawTime(canvas: Canvas, g: Geometry, theme: Theme, env: RenderEnv) {
+        val clock = theme.clock
         val use24 = TimeFmt.use24(theme, env)
-        val text = TimeFmt.hourText(time, use24) + ":" + TimeFmt.minuteText(time)
-        val boxW = size * if (single()) 0.62f else 0.5f
-        val box = RectF(0f, 0f, boxW, size * 0.22f)
+        val text = TimeFmt.hourText(env.time, use24, clock.leadingZero) + ":" + TimeFmt.minuteText(env.time)
+        val clearR = if (single() || variant == "dots" || variant == "segments") {
+            (if (single()) g.outerR else g.innerR) - g.width
+        } else {
+            g.innerR - g.width
+        }
+        val boxW = clearR * 2f * 0.78f
+        val box = RectF(0f, 0f, boxW, g.size * 0.22f)
         fitter.fit("00:00", box)
-        fitter.drawCentered(canvas, text, area.centerX(), area.centerY(), clock.textColor.toArgb())
+
+        val showDate = clock.showDate && env.dateText.isNotBlank()
+        val textSize = textPaint.textSize
+        val timeY = if (showDate) g.cy - textSize * 0.14f else g.cy
+        fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
+
+        if (showDate) {
+            dateFitter.fit(env.dateText, RectF(0f, 0f, boxW * 0.8f, textSize * 0.3f))
+            dateFitter.drawCentered(canvas, env.dateText, g.cx, g.cy + textSize * 0.5f, clock.textColor.toArgb(0.7f))
+        }
     }
 }

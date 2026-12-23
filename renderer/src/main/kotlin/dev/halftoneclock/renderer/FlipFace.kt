@@ -67,7 +67,7 @@ internal class FlipFace(private val variant: String) : FaceRenderer {
         }
     }
 
-    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme) {
+    override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val layout = layout(area)
         val card = theme.clock.cardColor.toArgb()
         val radius = layout.cardWidth * 0.12f
@@ -104,8 +104,8 @@ internal class FlipFace(private val variant: String) : FaceRenderer {
 
             // The hinge line across the middle of the card.
             paint.style = Paint.Style.FILL
-            paint.color = Color.argb(190, 0, 0, 0)
-            val thick = max(1f, layout.cardHeight * 0.014f)
+            paint.color = Color.argb(120, 0, 0, 0)
+            val thick = max(1f, layout.cardHeight * 0.010f)
             canvas.drawRect(rect.left, rect.centerY() - thick / 2f, rect.right, rect.centerY() + thick / 2f, paint)
         }
     }

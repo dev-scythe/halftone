@@ -86,6 +86,13 @@ data class FaceOptions(
     val clarity: Float = 0.6f,
     /** "circle", "square", "diamond" or "ring". */
     val dotShape: String = "circle",
+    /**
+     * Dot density of the digital dot faces: "auto", "classic" (dot matrix only), "low", "medium",
+     * "high" or "ultra". Cell size is a real size in dp, so a bigger widget gets more dots, not bigger ones.
+     */
+    val resolution: String = "auto",
+    /** Thickness of the rings in the ring face, fraction of the clock size. */
+    val ringWidth: Float = 0.05f,
 )
 
 @Serializable
@@ -123,6 +130,10 @@ data class Clock(
     val markerStyle: String = "dots",
     /** "system" follows the phone, otherwise "12h" or "24h". */
     val timeFormat: String = "system",
+    /** Shows 09 instead of 9 in 12 hour mode (digital faces). */
+    val leadingZero: Boolean = false,
+    /** Shows the weekday and date under the time (ring face). */
+    val showDate: Boolean = false,
     /** Swaps light ink for dark ink on a light wallpaper (only when there is no container). */
     val autoContrast: Boolean = true,
     /** Uses the Material You colors of the wallpaper on Android 12 and later. */
