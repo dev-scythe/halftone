@@ -19,7 +19,7 @@ internal class AnalogParts(private val theme: Theme) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif-medium", Typeface.NORMAL))
     }
     private val fitter = TextFitter(textPaint)
     private val path = Path()

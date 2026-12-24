@@ -29,12 +29,11 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-    }
-    private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    }
+    private val lightSans = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    private val regularSans = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = lightSans }
+    private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularSans }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val fitter = TextFitter(textPaint)
     private val dateFitter = TextFitter(datePaint)
     private val matrix = Matrix()
@@ -145,22 +144,56 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         drawTime(canvas, g, theme, env)
     }
 
-    /** An arc that is transparent at its tail and fully colored at its head. */
+    /**
+     * An arc that is transparent at its tail and fully colored at its head, with a round head.
+     *
+     * Two details matter here. A paint with a shader still multiplies the shader by the paint's own
+     * alpha, so the paint is made fully opaque first (the faint track rings leave it at about 20%).
+     * And the arc has flat ends: a round cap at the tail would reach back past twelve o'clock and
+     * pick up the bright end of the gradient there. The round head is a separate dot.
+     */
     private fun fadeArc(canvas: Canvas, g: Geometry, r: Float, fraction: Float, color: Int) {
         val frac = fraction.coerceIn(0.002f, 1f)
-        val tail = Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))
-        val shader = SweepGradient(g.cx, g.cy, intArrayOf(tail, color, color), floatArrayOf(0f, frac, 1f))
+        val rgb = color and 0xFFFFFF
+        val maxAlpha = Color.alpha(color)
+
+        // Ease the fade so the tail dies out smoothly and the head stays strong.
+        val stops = FADE_STEPS + 1
+        val colors = IntArray(stops + 1)
+        val positions = FloatArray(stops + 1)
+        for (k in 0 until stops) {
+            val t = k / FADE_STEPS.toFloat()
+            val a = (maxAlpha * Math.pow(t.toDouble(), FADE_CURVE)).toInt().coerceIn(0, 255)
+            colors[k] = (a shl 24) or rgb
+            positions[k] = frac * t
+        }
+        colors[stops] = color
+        positions[stops] = 1f
+
+        val shader = SweepGradient(g.cx, g.cy, colors, positions)
         // The gradient starts at three o'clock; turn it to start at twelve.
         matrix.setRotate(-90f, g.cx, g.cy)
         shader.setLocalMatrix(matrix)
+
         paint.shader = shader
+        paint.color = Color.BLACK
+        paint.alpha = 255
         paint.strokeWidth = g.width
+        paint.strokeCap = Paint.Cap.BUTT
         canvas.drawArc(oval(g, r), -90f, max(frac * 360f, 0.5f), false, paint)
         paint.shader = null
+        paint.strokeCap = Paint.Cap.ROUND
+
+        // The round head of the arc.
+        val headDeg = frac * 360f
+        fillPaint.color = color
+        canvas.drawCircle(px(g, r, headDeg), py(g, r, headDeg), g.width / 2f, fillPaint)
     }
 
     private fun drawTime(canvas: Canvas, g: Geometry, theme: Theme, env: RenderEnv) {
         val clock = theme.clock
+        textPaint.typeface = FontLibrary.typeface(clock.font, lightSans)
+        datePaint.typeface = FontLibrary.typeface(clock.font, regularSans)
         val use24 = TimeFmt.use24(theme, env)
         val text = TimeFmt.hourText(env.time, use24, clock.leadingZero) + ":" + TimeFmt.minuteText(env.time)
         val clearR = if (single() || variant == "dots" || variant == "segments") {
@@ -181,5 +214,10 @@ internal class RingFace(private val variant: String) : FaceRenderer {
             dateFitter.fit(env.dateText, RectF(0f, 0f, boxW * 0.8f, textSize * 0.3f))
             dateFitter.drawCentered(canvas, env.dateText, g.cx, g.cy + textSize * 0.5f, clock.textColor.toArgb(0.7f))
         }
+    }
+
+    private companion object {
+        const val FADE_STEPS = 5
+        const val FADE_CURVE = 1.4
     }
 }

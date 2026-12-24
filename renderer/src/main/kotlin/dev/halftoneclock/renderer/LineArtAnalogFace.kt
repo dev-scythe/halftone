@@ -10,7 +10,7 @@ import kotlin.math.min
  * Plain analog clock drawn with fine lines.
  *
  * Variants:
- * - "classic": a ring with sixty ticks, longer at the hours
+ * - "classic": a ring with sixty ticks (or sixty dots with the "dots" marker style), longer at the hours
  * - "minimal": a thin ring and the hour markers of the theme's marker style
  */
 internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
@@ -36,20 +36,37 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
             return
         }
 
-        if (clock.markerStyle != "none") {
-            for (k in 0 until 60) {
-                val hour = k % 5 == 0
-                val len = size * if (hour) 0.05f else 0.022f
-                val deg = k * 6f
-                paint.strokeWidth = size * if (hour) 0.01f else 0.005f
-                paint.color = clock.markerColor.toArgb(if (hour) 1f else 0.6f)
-                canvas.drawLine(
-                    cx + (outer - size * 0.012f) * sinDeg(deg),
-                    cy - (outer - size * 0.012f) * cosDeg(deg),
-                    cx + (outer - size * 0.012f - len) * sinDeg(deg),
-                    cy - (outer - size * 0.012f - len) * cosDeg(deg),
-                    paint,
-                )
+        when (clock.markerStyle) {
+            "none" -> Unit
+            "dots" -> {
+                // Sixty round dots on one circle: small at the minutes, larger at the hours.
+                paint.style = Paint.Style.FILL
+                val ring = outer - size * 0.03f
+                for (k in 0 until 60) {
+                    val hour = k % 5 == 0
+                    val quarter = k % 15 == 0
+                    val r = size * if (quarter) 0.016f else if (hour) 0.011f else 0.0055f
+                    paint.color = clock.markerColor.toArgb(if (hour) 1f else 0.6f)
+                    canvas.drawCircle(cx + ring * sinDeg(k * 6f), cy - ring * cosDeg(k * 6f), r, paint)
+                }
+                paint.style = Paint.Style.STROKE
+            }
+            else -> {
+                // "bars" and "numerals": sixty ticks, longer at the hours.
+                for (k in 0 until 60) {
+                    val hour = k % 5 == 0
+                    val len = size * if (hour) 0.05f else 0.022f
+                    val deg = k * 6f
+                    paint.strokeWidth = size * if (hour) 0.01f else 0.005f
+                    paint.color = clock.markerColor.toArgb(if (hour) 1f else 0.6f)
+                    canvas.drawLine(
+                        cx + (outer - size * 0.012f) * sinDeg(deg),
+                        cy - (outer - size * 0.012f) * cosDeg(deg),
+                        cx + (outer - size * 0.012f - len) * sinDeg(deg),
+                        cy - (outer - size * 0.012f - len) * cosDeg(deg),
+                        paint,
+                    )
+                }
             }
         }
         paint.style = Paint.Style.FILL

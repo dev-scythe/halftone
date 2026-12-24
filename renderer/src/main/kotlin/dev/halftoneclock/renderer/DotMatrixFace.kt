@@ -99,31 +99,42 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
     }
 
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
+        val opt = theme.clock.options
         val use24 = TimeFmt.use24(theme, env)
+        val rounding = if (variant == "square") opt.cornerRounding else 0f
+        val haloRgb = theme.clock.hands.halo.toArgb()
+        val on = theme.clock.dotColor.toArgb()
+        val painter = painter()
+
         if (!classic(area, theme, env)) {
             val g = sampledGrid(area, theme, env)
             val r = sampledRadius(g, theme)
-            val painter = painter()
-            val on = theme.clock.dotColor.toArgb()
             val pixels = TextMask.build(
                 g,
                 TextMask.stacked("auto", area),
                 TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
                 TimeFmt.minuteText(env.time),
-                Typeface.create("sans-serif", Typeface.BOLD),
+                FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif", Typeface.BOLD)),
             )
-            for (j in 0 until g.rows) {
-                for (i in 0 until g.cols) {
-                    if (pixels[j * g.cols + i] >= 128) painter.draw(canvas, g.x(i), g.y(j), r, on)
+            val cols = g.cols
+            val rows = g.rows
+            fun lit(i: Int, j: Int) = i in 0 until cols && j in 0 until rows && pixels[j * cols + i] >= 128
+            val batch = DotBatch(cols * rows)
+            for (j in 0 until rows) {
+                for (i in 0 until cols) {
+                    if (!lit(i, j)) continue
+                    val mask = if (rounding > 0f) DotPainter.cornerMask(lit(i, j - 1), lit(i, j + 1), lit(i - 1, j), lit(i + 1, j)) else 0
+                    batch.add(g.x(i), g.y(j), r, mask)
                 }
             }
+            batch.draw(canvas, painter, on, rounding, opt.shadow, haloRgb, g.cell * 0.3f)
             return
         }
+
         val layout = layoutFor(area)
         val g = grid(area, layout)
         val r = radius(g, theme)
-        val painter = painter()
-        val on = theme.clock.dotColor.toArgb()
+        val batch = DotBatch(4 * 35 + 4)
 
         val digits = TimeFmt.digits(env.time, use24, theme.clock.leadingZero)
         for (i in digits.indices) {
@@ -131,17 +142,24 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
             if (digit < 0) continue
             val (ox, oy) = layout.digitOrigins[i]
             val glyph = GLYPHS[digit]
+            fun lit(col: Int, row: Int) = col in 0 until 5 && row in 0 until 7 && glyph[row][col] == '1'
             for (row in 0 until 7) {
-                val bits = glyph[row]
                 for (col in 0 until 5) {
-                    if (bits[col] == '1') painter.draw(canvas, g.x(ox + col), g.y(oy + row), r, on)
+                    if (!lit(col, row)) continue
+                    val mask = if (rounding > 0f) DotPainter.cornerMask(lit(col, row - 1), lit(col, row + 1), lit(col - 1, row), lit(col + 1, row)) else 0
+                    batch.add(g.x(ox + col), g.y(oy + row), r, mask)
                 }
             }
         }
+        batch.draw(canvas, painter, on, rounding, opt.shadow, haloRgb, g.unit * 0.3f)
+
         if (layout.colonCol >= 0) {
             val accent = theme.clock.accent.toArgb()
-            painter.draw(canvas, g.x(layout.colonCol), g.y(2), r, accent)
-            painter.draw(canvas, g.x(layout.colonCol), g.y(4), r, accent)
+            val colon = DotBatch(2)
+            val all = if (rounding > 0f) DotPainter.cornerMask(false, false, false, false) else 0
+            colon.add(g.x(layout.colonCol), g.y(2), r, all)
+            colon.add(g.x(layout.colonCol), g.y(4), r, all)
+            colon.draw(canvas, painter, accent, rounding, opt.shadow, haloRgb, g.unit * 0.3f)
         }
     }
 

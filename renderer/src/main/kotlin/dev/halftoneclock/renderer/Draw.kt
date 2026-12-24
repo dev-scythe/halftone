@@ -17,13 +17,35 @@ internal class DotPainter(private val shape: String) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val path = Path()
+    private val radii = FloatArray(8)
 
-    fun draw(canvas: Canvas, x: Float, y: Float, r: Float, color: Int) {
+    /**
+     * Draws a dot of radius [r] centered on (x, y).
+     *
+     * [corners] and [rounding] only matter for square dots: [corners] is a mask of the corners that
+     * stick out of a lit shape ([CORNER_TL] and so on), and [rounding] (0..1) says how round they get.
+     */
+    fun draw(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, corners: Int = 0, rounding: Float = 0f) {
         when (shape) {
             "square" -> {
                 fill.color = color
                 val h = r * 0.88f
-                canvas.drawRect(x - h, y - h, x + h, y + h, fill)
+                if (corners != 0 && rounding > 0f) {
+                    val rad = h * rounding.coerceIn(0f, 1f)
+                    radii[0] = if (corners and CORNER_TL != 0) rad else 0f
+                    radii[1] = radii[0]
+                    radii[2] = if (corners and CORNER_TR != 0) rad else 0f
+                    radii[3] = radii[2]
+                    radii[4] = if (corners and CORNER_BR != 0) rad else 0f
+                    radii[5] = radii[4]
+                    radii[6] = if (corners and CORNER_BL != 0) rad else 0f
+                    radii[7] = radii[6]
+                    path.rewind()
+                    path.addRoundRect(x - h, y - h, x + h, y + h, radii, Path.Direction.CW)
+                    canvas.drawPath(path, fill)
+                } else {
+                    canvas.drawRect(x - h, y - h, x + h, y + h, fill)
+                }
             }
             "diamond" -> {
                 fill.color = color
@@ -46,6 +68,61 @@ internal class DotPainter(private val shape: String) {
                 canvas.drawCircle(x, y, r, fill)
             }
         }
+    }
+
+    companion object {
+        const val CORNER_TL = 1
+        const val CORNER_TR = 2
+        const val CORNER_BR = 4
+        const val CORNER_BL = 8
+
+        /** The corners of a lit cell that stick out, given which of its four neighbors are lit. */
+        fun cornerMask(up: Boolean, down: Boolean, left: Boolean, right: Boolean): Int {
+            var m = 0
+            if (!up && !left) m = m or CORNER_TL
+            if (!up && !right) m = m or CORNER_TR
+            if (!down && !right) m = m or CORNER_BR
+            if (!down && !left) m = m or CORNER_BL
+            return m
+        }
+    }
+}
+
+/**
+ * Collects the dots of one layer so they can be drawn in two passes: first a soft shadow under all of
+ * them, then the dots themselves, so one dot's shadow never covers its neighbor.
+ */
+internal class DotBatch(capacity: Int) {
+    private val xs = FloatArray(capacity)
+    private val ys = FloatArray(capacity)
+    private val rs = FloatArray(capacity)
+    private val corners = IntArray(capacity)
+    var size = 0
+        private set
+
+    fun add(x: Float, y: Float, r: Float, cornerMask: Int = 0) {
+        if (size >= xs.size) return
+        xs[size] = x; ys[size] = y; rs[size] = r; corners[size] = cornerMask
+        size++
+    }
+
+    /**
+     * @param shadow 0..1 strength, 0 draws no shadow
+     * @param shadowRgb color of the shadow (alpha is ignored)
+     * @param spread how far the shadow reaches past the dot, in pixels
+     */
+    fun draw(
+        canvas: Canvas, painter: DotPainter, color: Int, rounding: Float = 0f,
+        shadow: Float = 0f, shadowRgb: Int = 0, spread: Float = 0f,
+    ) {
+        if (shadow > 0.01f && spread > 0f) {
+            val rgb = shadowRgb and 0xFFFFFF
+            val outer = ((0.22f * shadow) * 255f).toInt().coerceIn(0, 255) shl 24 or rgb
+            val inner = ((0.40f * shadow) * 255f).toInt().coerceIn(0, 255) shl 24 or rgb
+            for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i] + spread, outer)
+            for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i] + spread * 0.5f, inner)
+        }
+        for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i], color, corners[i], rounding)
     }
 }
 
@@ -170,4 +247,23 @@ internal object TimeFmt {
         val tens = if (h < 10 && !use24 && !leadingZero) -1 else h / 10
         return intArrayOf(tens, h % 10, time.minute / 10, time.minute % 10)
     }
+}
+
+/** Grows every true cell of [src] by [radius] cells in each direction (a box, done in two passes). */
+internal fun dilate(src: BooleanArray, cols: Int, rows: Int, radius: Int): BooleanArray {
+    val horizontal = BooleanArray(src.size)
+    for (j in 0 until rows) {
+        for (i in 0 until cols) {
+            if (!src[j * cols + i]) continue
+            for (k in max(0, i - radius)..min(cols - 1, i + radius)) horizontal[j * cols + k] = true
+        }
+    }
+    val out = BooleanArray(src.size)
+    for (j in 0 until rows) {
+        for (i in 0 until cols) {
+            if (!horizontal[j * cols + i]) continue
+            for (k in max(0, j - radius)..min(rows - 1, j + radius)) out[k * cols + i] = true
+        }
+    }
+    return out
 }

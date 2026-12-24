@@ -27,7 +27,8 @@ data class ColorRoleInfo(val role: String, val label: String, val hint: String)
  * What the settings screen needs to know about a face.
  *
  * @param capabilities which controls make sense: "dotShape", "dotSize", "dotSpacing", "clarity",
- *   "resolution", "hands", "markers", "text", "cards", "ringWidth", "leadingZero", "date"
+ *   "resolution", "hands", "markers", "text", "cards", "ringWidth", "leadingZero", "date",
+ *   "cornerRounding", "shadow", "roundEdge", "bgDots", "font"
  * @param colorRoles the colors to offer, in order. Roles: dots, markers, hands, accent, text, card
  * @param onSelect adjusts a clock when the user switches to this face (default options and the like)
  */
@@ -49,6 +50,13 @@ object FaceRegistry {
     private fun haloAlpha(c: Clock, alpha: Float): Clock =
         c.copy(hands = c.hands.copy(halo = c.hands.halo.copy(alpha = alpha)))
 
+    /** Hand lengths as a fraction of the clock size. */
+    private fun handLengths(c: Clock, hour: Float, minute: Float): Clock =
+        c.copy(hands = c.hands.copy(
+            hour = c.hands.hour.copy(length = hour),
+            minute = c.hands.minute.copy(length = minute),
+        ))
+
     val faces: List<FaceInfo> = listOf(
         FaceInfo(
             id = "halftone-analog",
@@ -60,14 +68,15 @@ object FaceRegistry {
                 VariantInfo("bottom", "Rising"),
                 VariantInfo("ring", "Ring"),
             ),
-            capabilities = setOf("dotShape", "dotSize", "dotSpacing", "clarity", "hands", "markers"),
+            capabilities = setOf("dotShape", "dotSize", "dotSpacing", "clarity", "hands", "markers", "roundEdge", "shadow", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Dial dots", "The halftone pattern of the dial"),
                 ColorRoleInfo("markers", "Hour markers", "The twelve hour positions"),
                 ColorRoleInfo("hands", "Hands", "Hour and minute hands"),
                 ColorRoleInfo("accent", "Center dot", "The small dot where the hands meet"),
             ),
-            onSelect = { haloAlpha(it.copy(options = FaceOptions()), 0.55f) },
+            // The minute hand stops short of the hour markers so its tip never sits on one.
+            onSelect = { handLengths(haloAlpha(it.copy(options = FaceOptions()), 0.55f), 0.25f, 0.36f) },
         ),
         FaceInfo(
             id = "halftone-digital",
@@ -78,7 +87,7 @@ object FaceRegistry {
                 VariantInfo("inline", "Inline"),
                 VariantInfo("stacked", "Stacked"),
             ),
-            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero"),
+            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "bgDots", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Dots", "The digits and the faint dots behind them"),
             ),
@@ -93,7 +102,7 @@ object FaceRegistry {
                 VariantInfo("horizontal", "Horizontal"),
                 VariantInfo("vertical", "Vertical"),
             ),
-            capabilities = setOf("cards"),
+            capabilities = setOf("cards", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("text", "Digits", "The numbers on the cards"),
                 ColorRoleInfo("card", "Cards", "The flip cards themselves"),
@@ -108,7 +117,7 @@ object FaceRegistry {
                 VariantInfo("round", "Round"),
                 VariantInfo("square", "Square"),
             ),
-            capabilities = setOf("dotSize", "resolution", "clarity", "leadingZero"),
+            capabilities = setOf("dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Lit dots", "The dots that make up the digits"),
                 ColorRoleInfo("accent", "Colon", "The colon between hours and minutes (classic resolution)"),
@@ -126,7 +135,7 @@ object FaceRegistry {
                 VariantInfo("segments", "Segments"),
                 VariantInfo("dots", "Dots"),
             ),
-            capabilities = setOf("ringWidth", "leadingZero", "date"),
+            capabilities = setOf("ringWidth", "leadingZero", "date", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Minute ring", "The outer ring that shows minutes"),
                 ColorRoleInfo("accent", "Hour ring", "The inner ring that shows hours"),
@@ -142,14 +151,14 @@ object FaceRegistry {
                 VariantInfo("classic", "Classic"),
                 VariantInfo("minimal", "Minimal"),
             ),
-            capabilities = setOf("hands", "markers"),
+            capabilities = setOf("hands", "markers", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Outer ring", "The thin circle around the dial"),
                 ColorRoleInfo("markers", "Ticks and numbers", "Tick marks and hour numbers"),
                 ColorRoleInfo("hands", "Hands", "Hour and minute hands"),
                 ColorRoleInfo("accent", "Center dot", "The small dot where the hands meet"),
             ),
-            onSelect = { haloAlpha(it.copy(options = FaceOptions()), 0f) },
+            onSelect = { handLengths(haloAlpha(it.copy(options = FaceOptions()), 0f), 0.27f, 0.40f) },
         ),
     )
 

@@ -11,8 +11,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Flip clock with one card per digit. This milestone draws the cards still; the flip animation
- * (only when the minute changes) comes in milestone 2 and reuses this layout.
+ * Flip clock with one card per digit. The cards are still; the flip animation
+ * (only when the minute changes) comes in a later milestone and reuses this layout.
  *
  * Variants:
  * - "horizontal": four cards in a row (HH MM)
@@ -22,9 +22,8 @@ import kotlin.math.roundToInt
 internal class FlipFace(private val variant: String) : FaceRenderer {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    }
+    private val condensedBold = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = condensedBold }
     private val fitter = TextFitter(textPaint)
 
     private class Layout(val cards: List<RectF>, val cardWidth: Float, val cardHeight: Float)
@@ -95,6 +94,7 @@ internal class FlipFace(private val variant: String) : FaceRenderer {
         val h = TimeFmt.hour(env.time, use24)
         val digits = intArrayOf(h / 10, h % 10, env.time.minute / 10, env.time.minute % 10)
         val color = theme.clock.textColor.toArgb()
+        textPaint.typeface = FontLibrary.typeface(theme.clock.font, condensedBold)
 
         val box = RectF(0f, 0f, layout.cardWidth * 0.72f, layout.cardHeight * 0.62f)
         fitter.fit("0", box)
