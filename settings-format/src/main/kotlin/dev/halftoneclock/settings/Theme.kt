@@ -93,6 +93,14 @@ data class FaceOptions(
     val resolution: String = "auto",
     /** Thickness of the rings in the ring face, fraction of the clock size. */
     val ringWidth: Float = 0.05f,
+    /** Rounds the outer corners of square dots on the digital dot faces: 0 = sharp, 1 = fully round. */
+    val cornerRounding: Float = 0f,
+    /** Soft shadow under the dots, 0 = none. Helps on busy or half-light wallpapers. */
+    val shadow: Float = 0f,
+    /** Halftone analog: a clean round edge made of a ring of small dots. */
+    val roundEdge: Boolean = true,
+    /** Halftone digital, faint dots behind the digits: "all", "fade" (toward the edges), "text" (around the digits) or "off". */
+    val bgDots: String = "all",
 )
 
 @Serializable
@@ -128,6 +136,8 @@ data class Clock(
     val cardColor: ColorSpec = ColorSpec("#1E1E1E", 0.95f),
     /** "dots", "bars", "numerals" or "none". */
     val markerStyle: String = "dots",
+    /** Id of a bundled font, or "default" for the face's own font. An unknown id falls back to the default. */
+    val font: String = "default",
     /** "system" follows the phone, otherwise "12h" or "24h". */
     val timeFormat: String = "system",
     /** Shows 09 instead of 9 in 12 hour mode (digital faces). */

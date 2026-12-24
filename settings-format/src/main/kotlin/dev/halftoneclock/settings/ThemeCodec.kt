@@ -22,6 +22,8 @@ object ThemeCodec {
     private val markerStyles = setOf("dots", "bars", "numerals", "none")
     private val timeFormats = setOf("system", "12h", "24h")
     private val resolutions = setOf("auto", "classic", "low", "medium", "high", "ultra")
+    private val bgDotModes = setOf("all", "fade", "text", "off")
+    private val fontIdPattern = Regex("^[a-z0-9-]{1,40}$")
 
     fun encode(theme: Theme): String = json.encodeToString(Theme.serializer(), theme)
 
@@ -72,6 +74,7 @@ object ThemeCodec {
         textColor = clampColor(c.textColor),
         cardColor = clampColor(c.cardColor),
         markerStyle = if (c.markerStyle in markerStyles) c.markerStyle else "dots",
+        font = if (fontIdPattern.matches(c.font)) c.font else "default",
         timeFormat = if (c.timeFormat in timeFormats) c.timeFormat else "system",
         options = c.options.copy(
             dotShape = if (c.options.dotShape in dotShapes) c.options.dotShape else "circle",
@@ -81,6 +84,9 @@ object ThemeCodec {
             // The lower bound keeps the dot count, and so the drawing cost, bounded.
             dotSpacing = clamp(c.options.dotSpacing, 0.03f, 0.12f),
             clarity = clamp(c.options.clarity, 0f, 1f),
+            cornerRounding = clamp(c.options.cornerRounding, 0f, 1f),
+            shadow = clamp(c.options.shadow, 0f, 1f),
+            bgDots = if (c.options.bgDots in bgDotModes) c.options.bgDots else "all",
         ),
         hands = c.hands.copy(
             hour = sanitizeHand(c.hands.hour),

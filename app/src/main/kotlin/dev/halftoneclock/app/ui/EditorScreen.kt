@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,17 +32,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,12 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.halftoneclock.app.RenderEnvFactory
 import dev.halftoneclock.renderer.ClockRenderer
 import dev.halftoneclock.renderer.FaceInfo
@@ -94,6 +104,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     var shapeIndex by rememberSaveable { mutableIntStateOf(0) }
     var backdrop by rememberSaveable { mutableIntStateOf(2) }
     var imageNonce by rememberSaveable { mutableIntStateOf(0) }
+    var imageShift by rememberSaveable { mutableFloatStateOf(0.5f) }
 
     val image = remember(imageNonce) { PreviewBackdrop.load(context) }
     val wallpaperLight = remember(image) {
@@ -142,18 +153,31 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 light = light,
                 widgetDp = widgetDp,
                 image = image,
+                imageShift = imageShift,
+                onShiftChange = { imageShift = it },
                 onCycleShape = { shapeIndex = (shapeIndex + 1) % SHAPE_LABELS.size },
                 onCycleBackdrop = { backdrop = (backdrop + 1) % BACKDROP_LABELS.size },
                 onPickImage = pickImage,
             )
 
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+            TabRow(selectedTabIndex = tab) {
                 TAB_TITLES.forEachIndexed { index, title ->
-                    Tab(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        text = { Text(title, maxLines = 1, softWrap = false) },
-                    )
+                    Tab(selected = tab == index, onClick = { tab = index }) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                title,
+                                maxLines = 1,
+                                softWrap = false,
+                                fontSize = 14.sp,
+                                color = if (tab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -194,6 +218,8 @@ private fun PreviewPane(
     light: Boolean,
     widgetDp: Pair<Int, Int>,
     image: Bitmap?,
+    imageShift: Float,
+    onShiftChange: (Float) -> Unit,
     onCycleShape: () -> Unit,
     onCycleBackdrop: () -> Unit,
     onPickImage: () -> Unit,
@@ -237,29 +263,73 @@ private fun PreviewPane(
         else -> Modifier
     }
 
-    Box(
+    // Tall for big widgets, so the clock can be shown at its real size.
+    val previewHeight = (dh + 72).coerceIn(210, 300)
+    val showPicture = backdrop == 2 && image != null
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .height(previewHeight.dp)
+            .clipToBounds()
             .then(backdropModifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (backdrop == 2 && image != null) {
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+        if (showPicture && image != null) {
+            // The picture is shown at one dp per dp, like the real home screen, and can be dragged up and down
+            // to put the clock over a different part of the wallpaper.
+            val imageBitmap = remember(image) { image.asImageBitmap() }
+            val currentShift by rememberUpdatedState(imageShift)
+            val currentOnShift by rememberUpdatedState(onShiftChange)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(image) {
+                        detectVerticalDragGestures { _, dy ->
+                            val k = image.width / size.width.toFloat()
+                            val srcH = (size.height * k).toInt().coerceAtMost(image.height)
+                            val travel = (image.height - srcH).toFloat()
+                            if (travel > 0f) currentOnShift((currentShift - dy * k / travel).coerceIn(0f, 1f))
+                        }
+                    },
+            ) {
+                val k = image.width / size.width
+                val srcH = (size.height * k).toInt().coerceAtMost(image.height).coerceAtLeast(1)
+                val srcY = ((image.height - srcH) * imageShift).toInt().coerceAtLeast(0)
+                drawImage(
+                    imageBitmap,
+                    srcOffset = IntOffset(0, srcY),
+                    srcSize = IntSize(image.width, srcH),
+                    dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                )
+            }
         }
+
+        // The clock at its real size, only shrunk when it would not fit.
+        val availW = maxWidth - 24.dp
+        val availH = (previewHeight - 60).dp
+        val fit = min(1f, min(availW.value / dw, availH.value / dh))
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Clock preview",
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.FillBounds,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 48.dp),
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp)
+                .size((dw * fit).dp, (dh * fit).dp),
         )
+        if (showPicture) {
+            Text(
+                "Drag the picture to move it behind the clock",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 50.dp)
+                    .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -466,6 +536,10 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
         }
     }
 
+    if ("font" in caps) {
+        FontCard(clock, face) { onChange(theme.copy(clock = clock.copy(font = it))) }
+    }
+
     if (caps.any { it.startsWith("dot") || it == "clarity" || it == "resolution" }) {
         SettingsCard("Dots") {
             if ("dotShape" in caps) {
@@ -504,6 +578,52 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     onChange(theme.copy(clock = clock.copy(options = clock.options.copy(clarity = it))))
                 }
             }
+            val squareDots = if (face.id == "dot-matrix") clock.variant == "square" else clock.options.dotShape == "square"
+            if ("cornerRounding" in caps && squareDots) {
+                LabeledSlider("Round the corners", clock.options.cornerRounding, 0f..1f, "%.0f%%".format(clock.options.cornerRounding * 100f), default = 0f) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(cornerRounding = it))))
+                }
+                Text(
+                    "Rounds the outer corners of each digit, so the square dots look softer.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if ("roundEdge" in caps) {
+                SwitchRow(
+                    title = "Smooth round edge",
+                    subtitle = "Finishes the dial with two rings of small dots, so its outline is a true circle.",
+                    checked = clock.options.roundEdge,
+                    onChecked = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(roundEdge = it)))) },
+                )
+            }
+            if ("bgDots" in caps) {
+                Text("Background dots", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                ChipRow(
+                    options = listOf("all" to "Everywhere", "fade" to "Fade out", "text" to "Near digits", "off" to "Off"),
+                    selected = clock.options.bgDots,
+                    onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(bgDots = it)))) },
+                )
+                Text(
+                    "The faint dots behind the digits. They only show when Clarity is below 95%.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+
+    if ("shadow" in caps) {
+        SettingsCard("Readability") {
+            LabeledSlider("Soft shadow", clock.options.shadow, 0f..1f, "%.0f%%".format(clock.options.shadow * 100f), default = 0f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(shadow = it))))
+            }
+            Text(
+                "A soft shadow under the dots keeps them readable where the wallpaper is bright in one part and dark in another.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 

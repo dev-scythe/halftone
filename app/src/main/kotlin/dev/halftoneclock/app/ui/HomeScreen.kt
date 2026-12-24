@@ -21,11 +21,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +63,7 @@ fun HomeScreen() {
     val hero = remember(tick) {
         renderer.render(Theme.default(), 700, 700, RenderEnvFactory.create(context, false, 2f))
     }
+    var showLicenses by remember { mutableStateOf(false) }
     val manager = remember { AppWidgetManager.getInstance(context) }
     val canPin = remember { manager.isRequestPinAppWidgetSupported }
 
@@ -163,6 +166,12 @@ fun HomeScreen() {
                     }
                 }
             }
+
+            TextButton(
+                onClick = { showLicenses = true },
+                modifier = Modifier.padding(top = 20.dp),
+            ) { Text("Font licenses") }
         }
     }
+    if (showLicenses) FontLicensesDialog { showLicenses = false }
 }

@@ -142,4 +142,32 @@ class ThemeCodecTest {
         assertEquals(false, theme.clock.showDate)
         assertEquals("auto", theme.clock.options.resolution)
     }
+
+    @Test
+    fun milestone2FieldsAreSanitized() {
+        val theme = ThemeCodec.decode(
+            """{"clock":{"font":"Not A Font!","options":{"cornerRounding":4,"shadow":-2,"bgDots":"sparkle"}}}""",
+        )
+        assertEquals("default", theme.clock.font)
+        assertEquals(1f, theme.clock.options.cornerRounding)
+        assertEquals(0f, theme.clock.options.shadow)
+        assertEquals("all", theme.clock.options.bgDots)
+        val ok = ThemeCodec.decode(
+            """{"clock":{"font":"pacifico","options":{"cornerRounding":0.5,"shadow":0.4,"bgDots":"text","roundEdge":false}}}""",
+        )
+        assertEquals("pacifico", ok.clock.font)
+        assertEquals(0.5f, ok.clock.options.cornerRounding)
+        assertEquals("text", ok.clock.options.bgDots)
+        assertEquals(false, ok.clock.options.roundEdge)
+    }
+
+    @Test
+    fun milestone11FilesGetDefaultsForMilestone2Fields() {
+        val theme = ThemeCodec.decode("""{"clock":{"face":"dot-matrix","options":{"resolution":"high"}}}""")
+        assertEquals("default", theme.clock.font)
+        assertEquals(0f, theme.clock.options.cornerRounding)
+        assertEquals(0f, theme.clock.options.shadow)
+        assertEquals(true, theme.clock.options.roundEdge)
+        assertEquals("all", theme.clock.options.bgDots)
+    }
 }

@@ -1,8 +1,8 @@
 # Halftone Clock (working name)
 
-A transparent, customizable clock widget for Android. This is **milestone 1.1** of the build plan:
+A transparent, customizable clock widget for Android. This is **milestone 2** of the build plan:
 six clock faces (each with two to five variants), a settings app in Jetpack Compose,
-wallpaper-aware colors, and a preview that shows your own wallpaper.
+wallpaper-aware colors, a preview that shows your own wallpaper, and 32 bundled open-license fonts.
 
 Minimum Android version: 10 (API 29).
 
@@ -14,13 +14,27 @@ Minimum Android version: 10 (API 29).
 | Renderer | `renderer/` | Draws a theme into a bitmap. Static layer (container, dial, cards) is cached; only the hands or digits are redrawn each minute. |
 | App | `app/` | The widget, a once-a-minute alarm, a per-widget theme store, a home screen, and a settings screen with a live preview. |
 
+### New in milestone 2
+
+- **Fade rings fixed.** The arcs now fade from a clear tail to a bright head, every time (the old version lost most of its brightness after the faint track rings were drawn). The bright spot at twelve o'clock is gone.
+- **Round halftone dial.** The grid stops short of the rim and two rings of smaller dots, placed exactly on circles, finish the edge. Switch "Smooth round edge" off to get the old stepped edge.
+- **Hour dots in the classic face.** The "Dots" marker style now draws sixty round dots (larger at the hours).
+- **Round the corners** (dot matrix with square dots, halftone digital with square dots): softens the outer corners of every digit stroke.
+- **Soft shadow** (halftone analog, halftone digital, dot matrix): a soft shadow under the dots for wallpapers that are bright in one part and dark in another.
+- **Background dots** (halftone digital): everywhere, fade out toward the edges, only near the digits, or off.
+- **Fonts.** 32 open-license fonts (clean, rounded, bold, tech, serif, script and brush) are stored inside the app. No internet access is needed or requested. The picker shows each font with the time as a sample; "Font licenses" lists every license. Not every font suits every face: thin script fonts can break up on dot faces, and the dot matrix "Classic" density uses its own digits.
+- **Preview.** Your picture is shown at real scale, like the home screen, and you can drag it up or down to put the clock over a different part. The clock is shown at its real size.
+- Option rows wrap instead of being cut off; the four tabs always fit.
+- The halftone dial's minute hand is a little shorter so its tip does not sit on a marker.
+- GitHub Actions versions updated (checkout 6, setup-java 5, setup-gradle 5, upload-artifact 7, action-gh-release 3).
+
 ### Faces
 
 | Face | Variants | Notes |
 | --- | --- | --- |
 | Halftone analog | Radial, Corner, Rising, Ring | Hour markers are part of the dot field (no halo). Dot shapes, hand styles, marker styles, marker opacity. |
 | Halftone digital | Auto, Inline, Stacked | Dot density option (Auto to Ultra): bigger widgets get more dots, not bigger ones. |
-| Flip clock | Auto, Horizontal, Vertical | Ready-made color schemes plus custom card and digit colors. Still cards; animation is milestone 2. |
+| Flip clock | Auto, Horizontal, Vertical | Ready-made color schemes plus custom card and digit colors. Still cards; the animation comes in milestone 3. |
 | Dot matrix | Round, Square | Resolution: Classic 5x7, or smooth Coarse to Ultra digits. Auto switches by widget size. Leading zero option. |
 | Rings | Two rings, One ring, Fade, Segments, Dots | Ring thickness, optional date line, leading zero. |
 | Line art | Classic, Minimal | Hand outline is off by default. |
@@ -76,6 +90,21 @@ Add four repository secrets (Settings, Secrets and variables, Actions):
 
 Then push a tag such as `v0.1.0`. The workflow builds a signed release APK and publishes it as a GitHub Release.
 
+## Milestone 2 gate
+
+In addition to the checklist below, check:
+
+- [ ] Rings, Fade: the arcs fade clearly on the home screen, after a minute passes, and after changing any setting. No bright spot at twelve.
+- [ ] Halftone analog: the outer edge is a smooth circle with each radial, corner, rising and ring variant. Try "Smooth round edge" off.
+- [ ] Line art, Classic, hour markers set to Dots: round dots appear.
+- [ ] Dot matrix (Square) and halftone digital (Square dots): "Round the corners" changes the corners of the digits.
+- [ ] Soft shadow on a wallpaper that is half light and half dark.
+- [ ] Halftone digital: each Background dots choice.
+- [ ] Font picker: try one font from each group on three different faces; look for broken digits, clipped text or a clock that no longer fits.
+- [ ] Font licenses opens from the font card and from the home screen.
+- [ ] Preview: choose a screenshot, drag it up and down; the clock keeps its real size.
+- [ ] The GitHub build shows no Node 20 or Java 17 action warnings.
+
 ## Milestone 1.1 gate: faces, settings screen and wallpaper colors
 
 Check on a real phone, ideally two different brands:
@@ -100,11 +129,11 @@ Check on a real phone, ideally two different brands:
 ## Known gaps, on purpose
 
 - **The Android build has not been compiled locally.** It was written without an Android SDK and checked by reading; GitHub's first run is the first compile. Send me the log if it fails.
-- The flip clock does not animate yet (milestone 2). Seconds, pixel shift and container shadows, photos and textures are also milestone 2.
-- Fonts: faces use the phone's built-in fonts. The font packs and 100 free fonts arrive in milestone 3.
+- The flip clock does not animate yet. Seconds, pixel shift and container shadows, photos and textures come in milestone 3, together with weekday and date elements that have their own fonts.
+- Fonts: 32 are bundled. The app has no internet access, so more fonts arrive with app updates (or an importable pack file later), not by download.
 - The Material You colors use the system accent and neutral tones, not the full palette. More options can come later.
 - The static layer is cached in memory only, not on disk. A disk cache waits until it has been measured.
-- The alarm redraws every minute, including with the screen off, if the phone is awake. Screen-aware updates come with the battery measurements in milestone 2.
+- The alarm redraws every minute, including with the screen off, if the phone is awake. Screen-aware updates come with the battery measurements in milestone 3.
 - The APK is larger than in milestone 0 because of Jetpack Compose (a few MB after shrinking).
 - `applicationId` is a working id. Change it before the first public build.
 - `USE_EXACT_ALARM` is fine for sideloading. Google Play restricts it to alarm and calendar apps, so a future Play build needs another approach.
