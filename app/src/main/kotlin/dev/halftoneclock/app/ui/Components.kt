@@ -1,5 +1,6 @@
 package dev.halftoneclock.app.ui
 
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -561,7 +562,7 @@ fun SchemeRow(schemes: List<ColorScheme>, isSelected: (ColorScheme) -> Boolean, 
 fun SegmentedRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     androidx.compose.material3.SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         options.forEachIndexed { index, (id, label) ->
-            androidx.compose.material3.SegmentedButton(
+            SegmentedButton(
                 selected = id == selected,
                 onClick = { onSelect(id) },
                 shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index, options.size),
