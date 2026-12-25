@@ -176,7 +176,7 @@ class ThemeCodecTest {
         val bad = ThemeCodec.decode(
             """{"clock":{"options":{"pattern":"spiral","edgeDetail":9,"fadeOut":3,"fadeStyle":"zigzag","fadeAngle":-40}}}""",
         )
-        assertEquals("rings", bad.clock.options.pattern)
+        assertEquals("sunflower", bad.clock.options.pattern)
         assertEquals(2, bad.clock.options.edgeDetail)
         assertEquals(1f, bad.clock.options.fadeOut)
         assertEquals("edge", bad.clock.options.fadeStyle)
@@ -193,8 +193,53 @@ class ThemeCodecTest {
     @Test
     fun olderFilesGetDefaultsForMilestone3Fields() {
         val theme = ThemeCodec.decode("""{"clock":{"face":"halftone-analog"}}""")
-        assertEquals("rings", theme.clock.options.pattern)
+        assertEquals("sunflower", theme.clock.options.pattern)
         assertEquals(1, theme.clock.options.edgeDetail)
         assertEquals(0f, theme.clock.options.fadeOut)
+    }
+
+    @Test
+    fun elementsAndAmPmAreSanitized() {
+        val theme = ThemeCodec.decode(
+            """{"elements":[
+                {"type":"sparkle","slot":"diagonal","size":9,"font":"Bad Font!"},
+                {"type":"zone","text":"../etc/passwd"},
+                {"type":"zone","text":"Europe/London","label":"LONDON-LONGER-THAN-12"},
+                {"type":"battery","slot":"left","flag":true}
+            ],"clock":{"ampm":{"enabled":true,"position":"sideways","size":-1}}}""",
+        )
+        assertEquals("date", theme.elements[0].type)
+        assertEquals("below", theme.elements[0].slot)
+        assertEquals(0.2f, theme.elements[0].size)
+        assertEquals("default", theme.elements[0].font)
+        assertEquals("UTC", theme.elements[1].text)
+        assertEquals("Europe/London", theme.elements[2].text)
+        assertEquals(12, theme.elements[2].label.length)
+        assertEquals("left", theme.elements[3].slot)
+        assertEquals(true, theme.clock.ampm.enabled)
+        assertEquals("top", theme.clock.ampm.position)
+        assertEquals(0.03f, theme.clock.ampm.size)
+    }
+
+    @Test
+    fun elementCountIsLimited() {
+        val many = (1..20).joinToString(",") { """{"type":"date"}""" }
+        assertEquals(ThemeCodec.MAX_ELEMENTS, ThemeCodec.decode("""{"elements":[$many]}""").elements.size)
+    }
+
+    @Test
+    fun segmentOptionsAreClamped() {
+        val o = ThemeCodec.decode("""{"clock":{"options":{"segThickness":5,"segSlant":-1,"ghost":2,"minuteScale":0}}}""").clock.options
+        assertEquals(0.3f, o.segThickness)
+        assertEquals(0f, o.segSlant)
+        assertEquals(1f, o.ghost)
+        assertEquals(0.5f, o.minuteScale)
+    }
+
+    @Test
+    fun elementsRoundTrip() {
+        val theme = Theme(elements = listOf(Element(type = "weekday", slot = "above", caps = true, format = "long")))
+        val back = ThemeCodec.decode(ThemeCodec.encode(theme))
+        assertEquals(theme.elements, back.elements)
     }
 }

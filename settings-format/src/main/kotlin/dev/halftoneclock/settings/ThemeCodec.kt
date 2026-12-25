@@ -26,6 +26,11 @@ object ThemeCodec {
     private val patterns = setOf("rings", "sunflower", "grid", "hex")
     private val fadeStyles = setOf("edge", "direction", "spot")
     private val fontIdPattern = Regex("^[a-z0-9-]{1,40}$")
+    private val elementTypes = setOf("weekday", "date", "week", "dayOfYear", "ampm", "battery", "zone", "alarm", "text")
+    private val slots = setOf("above", "below", "left", "right")
+    private val ampmPositions = setOf("top", "middle", "bottom")
+    private val zoneIdPattern = Regex("^[A-Za-z0-9_+\\-]{1,30}(/[A-Za-z0-9_+\\-]{1,30}){0,2}$")
+    const val MAX_ELEMENTS = 8
 
     fun encode(theme: Theme): String = json.encodeToString(Theme.serializer(), theme)
 
@@ -48,6 +53,7 @@ object ThemeCodec {
     internal fun sanitize(theme: Theme): Theme = theme.copy(
         container = theme.container?.let { sanitizeContainer(it) },
         clock = sanitizeClock(theme.clock),
+        elements = theme.elements.take(MAX_ELEMENTS).map { sanitizeElement(it) },
         behavior = theme.behavior.copy(
             tapAction = if (theme.behavior.tapAction in tapActions) theme.behavior.tapAction else "open-settings",
             seconds = theme.behavior.seconds.copy(
@@ -89,11 +95,21 @@ object ThemeCodec {
             cornerRounding = clamp(c.options.cornerRounding, 0f, 1f),
             shadow = clamp(c.options.shadow, 0f, 1f),
             bgDots = if (c.options.bgDots in bgDotModes) c.options.bgDots else "all",
-            pattern = if (c.options.pattern in patterns) c.options.pattern else "rings",
+            pattern = if (c.options.pattern in patterns) c.options.pattern else "sunflower",
             edgeDetail = c.options.edgeDetail.coerceIn(0, 2),
             fadeOut = clamp(c.options.fadeOut, 0f, 1f),
             fadeStyle = if (c.options.fadeStyle in fadeStyles) c.options.fadeStyle else "edge",
             fadeAngle = clamp(c.options.fadeAngle, 0f, 360f),
+            segThickness = clamp(c.options.segThickness, 0.08f, 0.3f),
+            segSlant = clamp(c.options.segSlant, 0f, 0.4f),
+            ghost = clamp(c.options.ghost, 0f, 1f),
+            minuteScale = clamp(c.options.minuteScale, 0.5f, 1.5f),
+        ),
+        ampm = c.ampm.copy(
+            position = if (c.ampm.position in ampmPositions) c.ampm.position else "top",
+            font = if (c.ampm.font == "default" || fontIdPattern.matches(c.ampm.font)) c.ampm.font else "default",
+            size = clamp(c.ampm.size, 0.03f, 0.2f),
+            color = c.ampm.color?.let { clampColor(it) },
         ),
         hands = c.hands.copy(
             hour = sanitizeHand(c.hands.hour),
@@ -101,6 +117,18 @@ object ThemeCodec {
             halo = clampColor(c.hands.halo),
             style = if (c.hands.style in handStyles) c.hands.style else "rounded",
         ),
+    )
+
+    private fun sanitizeElement(e: Element): Element = e.copy(
+        type = if (e.type in elementTypes) e.type else "date",
+        slot = if (e.slot in slots) e.slot else "below",
+        order = e.order.coerceIn(-100, 100),
+        font = if (e.font == "default" || fontIdPattern.matches(e.font)) e.font else "default",
+        size = clamp(e.size, 0.03f, 0.2f),
+        color = e.color?.let { clampColor(it) },
+        format = e.format.take(20),
+        text = if (e.type == "zone") (if (zoneIdPattern.matches(e.text)) e.text else "UTC") else e.text.take(40),
+        label = e.label.take(12),
     )
 
     private fun sanitizeHand(h: Hand): Hand = h.copy(

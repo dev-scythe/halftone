@@ -19,6 +19,8 @@ data class Theme(
     val container: Container? = null,
     val clock: Clock = Clock(),
     val behavior: Behavior = Behavior(),
+    /** Extra information shown around the clock: date, weekday, battery and so on. */
+    val elements: List<Element> = emptyList(),
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -100,7 +102,7 @@ data class FaceOptions(
     /** Old option, kept so older files still load. The dial is always round now. */
     val roundEdge: Boolean = true,
     /** Halftone analog dot layout: "rings" (concentric), "sunflower", "grid" or "hex". */
-    val pattern: String = "rings",
+    val pattern: String = "sunflower",
     /** Grid and hex patterns: fills the stepped rim with smaller dots. 0 = off, 1 = fine, 2 = finest. */
     val edgeDetail: Int = 1,
     /** Halftone analog: how much the dots fade out, 0 = not at all. */
@@ -109,6 +111,14 @@ data class FaceOptions(
     val fadeStyle: String = "edge",
     /** Degrees, 0 = top, clockwise. Used by the direction and spot fades. */
     val fadeAngle: Float = 0f,
+    /** Segment display: segment thickness as a fraction of the digit width. */
+    val segThickness: Float = 0.16f,
+    /** Segment display: how far the digits lean, 0 = upright. */
+    val segSlant: Float = 0f,
+    /** Segment display, LCD variant: how visible the unlit segments are. */
+    val ghost: Float = 0.15f,
+    /** Segment display: size of the minutes relative to the hours, 1 = same size. */
+    val minuteScale: Float = 1f,
     /** Halftone digital, faint dots behind the digits: "all", "fade" (toward the edges), "text" (around the digits) or "off". */
     val bgDots: String = "all",
 )
@@ -159,6 +169,7 @@ data class Clock(
     /** Uses the Material You colors of the wallpaper on Android 12 and later. */
     val useSystemColors: Boolean = false,
     val options: FaceOptions = FaceOptions(),
+    val ampm: AmPm = AmPm(),
     val hands: Hands = Hands(),
 )
 
@@ -174,4 +185,50 @@ data class Behavior(
     /** "open-settings" or "none". */
     val tapAction: String = "open-settings",
     val seconds: Seconds = Seconds(),
+)
+
+/** The small AM or PM marker next to the digits of text-based faces. */
+@Serializable
+data class AmPm(
+    val enabled: Boolean = false,
+    /** "top", "middle" or "bottom": where it sits beside the digits. */
+    val position: String = "top",
+    /** "default" or a bundled font id. */
+    val font: String = "default",
+    /** Text height as a fraction of the clock's shorter side. */
+    val size: Float = 0.08f,
+    /** null follows the text color. */
+    val color: ColorSpec? = null,
+    /** Only show it when the clock is in 12 hour mode. */
+    val onlyIn12Hour: Boolean = true,
+)
+
+/**
+ * One piece of extra information around the clock.
+ *
+ * type: "weekday", "date", "week", "dayOfYear", "ampm", "battery", "zone", "alarm" or "text".
+ * slot: "above" or "below" (a row) or "left" or "right" (a column).
+ */
+@Serializable
+data class Element(
+    val type: String = "date",
+    val slot: String = "below",
+    /** Position within the slot, lowest first. */
+    val order: Int = 0,
+    /** "default" or a bundled font id. */
+    val font: String = "default",
+    /** Text height as a fraction of the widget's shorter side. */
+    val size: Float = 0.07f,
+    /** null follows the clock's text color. */
+    val color: ColorSpec? = null,
+    /** Variant of the type, for example "short" or "long". Empty means the default. */
+    val format: String = "",
+    /** Custom text, or the time zone id for "zone". */
+    val text: String = "",
+    /** A short label, for example the city shown before a second time zone. */
+    val label: String = "",
+    /** Battery: also show the percentage. */
+    val flag: Boolean = false,
+    /** Show the text in capital letters. */
+    val caps: Boolean = false,
 )

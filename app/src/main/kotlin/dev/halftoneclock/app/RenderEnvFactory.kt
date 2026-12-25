@@ -1,8 +1,12 @@
 package dev.halftoneclock.app
 
+import android.app.AlarmManager
 import android.app.WallpaperManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
+import android.os.BatteryManager
 import android.os.Build
 import android.text.format.DateFormat
 import dev.halftoneclock.renderer.ClockTime
@@ -32,6 +36,25 @@ object RenderEnvFactory {
         ""
     }
 
+    /** Battery level in percent (-1 when unknown) and whether the phone is charging. Needs no permission. */
+    private fun battery(context: Context): Pair<Int, Boolean> = try {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val percent = if (level >= 0 && scale > 0) (level * 100f / scale).toInt() else -1
+        percent to (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
+    } catch (e: Exception) {
+        -1 to false
+    }
+
+    /** When the next alarm rings, or 0 when none is set. Needs no permission. */
+    private fun nextAlarm(context: Context): Long = try {
+        context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: 0L
+    } catch (e: Exception) {
+        0L
+    }
+
     /** @param density pixels per dp of the bitmap that will be drawn; defaults to the screen density */
     fun create(context: Context, lightWallpaper: Boolean, density: Float = context.resources.displayMetrics.density): RenderEnv {
         var ink: Int? = null
@@ -49,6 +72,7 @@ object RenderEnvFactory {
                 accent = null
             }
         }
+        val (batteryPercent, charging) = battery(context)
         return RenderEnv(
             time = ClockTime.now(),
             is24Hour = DateFormat.is24HourFormat(context),
@@ -57,6 +81,10 @@ object RenderEnvFactory {
             systemAccent = accent,
             density = density,
             dateText = dateText(),
+            nowMillis = System.currentTimeMillis(),
+            batteryPercent = batteryPercent,
+            charging = charging,
+            nextAlarmMillis = nextAlarm(context),
         )
     }
 

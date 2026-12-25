@@ -37,12 +37,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -94,12 +97,12 @@ private val ThemeSaver: Saver<Theme, String> = Saver(
 
 private val SHAPE_LABELS = listOf("Widget size", "Square", "Wide", "Tall")
 private val BACKDROP_LABELS = listOf("Dark", "Light", "Wallpaper")
-private val TAB_TITLES = listOf("Faces", "Style", "Container", "Behavior")
-private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Home, Icons.Filled.Settings)
+private val TAB_TITLES = listOf("Faces", "Style", "Info", "Box", "Behavior")
+private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Info, Icons.Filled.Home, Icons.Filled.Settings)
 
 /**
- * The settings screen for one widget: a live preview that stays in view, four tabs
- * (face gallery, style, container, behavior) and a save bar.
+ * The settings screen for one widget: a live preview that stays in view, five tabs
+ * (face gallery, style, info, container, behavior) and a save bar.
  *
  * @param widgetDp the size of the widget being edited, in dp, as the launcher reports it
  */
@@ -181,24 +184,24 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                         label = "tabBackground",
                     )
                     val fg = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    Row(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(bg)
                             .clickable { tab = index },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(TAB_ICONS[index], contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+                        Icon(TAB_ICONS[index], contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
                         Text(
                             title,
                             maxLines = 1,
                             softWrap = false,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             color = fg,
-                            modifier = Modifier.padding(start = 4.dp),
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
@@ -215,7 +218,8 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 when (tab) {
                     0 -> FacesTab(theme, light) { theme = it }
                     1 -> StyleTab(theme) { theme = it }
-                    2 -> ContainerTab(theme) { theme = it }
+                    2 -> InfoTab(theme) { theme = it }
+                    3 -> ContainerTab(theme) { theme = it }
                     else -> BehaviorTab(
                         theme = theme,
                         hasImage = image != null,
@@ -237,7 +241,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
 private fun trimSystemBars(src: Bitmap): Bitmap {
     if (src.height < src.width * 1.5f) return src
     val top = (src.height * 0.05f).toInt()
-    val bottom = (src.height * 0.10f).toInt()
+    val bottom = (src.height * 0.14f).toInt()
     val h = src.height - top - bottom
     return if (h > 0) Bitmap.createBitmap(src, 0, top, src.width, h) else src
 }
@@ -408,7 +412,7 @@ private fun FacesTab(theme: Theme, light: Boolean, onChange: (Theme) -> Unit) {
                 ) {
                     for (variant in pair) {
                         val selected = theme.clock.face == face.id && theme.clock.variant == variant.id
-                        val sample = ThemeEdits.withFace(theme, face, variant.id).copy(container = null)
+                        val sample = ThemeEdits.withFace(theme, face, variant.id).copy(container = null, elements = emptyList())
                         val bitmap = remember(sample.clock, light) { renderer.render(sample, 320, 320, env) }
                         Box(modifier = Modifier.weight(1f)) {
                             FaceThumb(label = variant.label, selected = selected, image = bitmap, light = light) {
@@ -533,46 +537,142 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
         )
     }
 
+    // With no container, Material You colors replace the ones set here. Say so, and offer a way out.
+    val overridden = systemColors && theme.container == null && !isFlip
     SettingsCard("Colors", subtitle = "Pick a ready-made scheme, or set each color yourself.") {
-        if (systemColors) {
-            Text(
-                "Material You colors are on, so these follow your wallpaper. Turn that off in Behavior to use your own.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
+        if (overridden) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        "The clock is using your wallpaper colors (Material You), so the colors below are not used right now. " +
+                            "With a container behind the clock your own colors always apply.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    TextButton(
+                        onClick = { onChange(theme.copy(clock = clock.copy(useSystemColors = false))) },
+                    ) { Text("Use my own colors") }
+                }
+            }
         }
-        val inkHex = if (isFlip) clock.textColor.hex else clock.dotColor.hex
-        SchemeRow(
-            schemes = if (isFlip) FlipSchemes else InkSchemes,
-            isSelected = { s ->
-                inkHex.equals(s.ink, ignoreCase = true) &&
-                    clock.accent.hex.equals(s.accent, ignoreCase = true) &&
-                    (s.card == null || clock.cardColor.hex.equals(s.card, ignoreCase = true))
-            },
-            onPick = { s ->
-                var t = ThemeEdits.withInk(theme, ColorSpec(s.ink, clock.dotColor.alpha))
-                t = t.copy(clock = t.clock.copy(accent = ColorSpec(s.accent, clock.accent.alpha)))
-                if (s.card != null) t = t.copy(clock = t.clock.copy(cardColor = t.clock.cardColor.copy(hex = s.card)))
-                onChange(t)
-            },
-        )
-        if (face.colorRoles.count { it.role in LINKABLE_ROLES } > 1) {
-            SwitchRow(
-                title = "One color for everything",
-                subtitle = "Changing one of the colors below changes them all, except the center dot.",
-                checked = linked,
-                onChecked = { linked = it },
+        Column(modifier = Modifier.alpha(if (overridden) 0.45f else 1f)) {
+            val inkHex = if (isFlip) clock.textColor.hex else clock.dotColor.hex
+            SchemeRow(
+                schemes = if (isFlip) FlipSchemes else InkSchemes,
+                isSelected = { s ->
+                    inkHex.equals(s.ink, ignoreCase = true) &&
+                        clock.accent.hex.equals(s.accent, ignoreCase = true) &&
+                        (s.card == null || clock.cardColor.hex.equals(s.card, ignoreCase = true))
+                },
+                onPick = { s ->
+                    var t = ThemeEdits.withInk(theme, ColorSpec(s.ink, clock.dotColor.alpha))
+                    t = t.copy(clock = t.clock.copy(accent = ColorSpec(s.accent, clock.accent.alpha)))
+                    if (s.card != null) t = t.copy(clock = t.clock.copy(cardColor = t.clock.cardColor.copy(hex = s.card)))
+                    onChange(t)
+                },
             )
+            if (face.colorRoles.count { it.role in LINKABLE_ROLES } > 1) {
+                SwitchRow(
+                    title = "One color for everything",
+                    subtitle = "Changing one of the colors below changes them all, except the center dot.",
+                    checked = linked,
+                    onChecked = { linked = it },
+                )
+            }
+            for (role in face.colorRoles) {
+                ColorRowSheet(
+                    label = role.label,
+                    hint = role.hint,
+                    color = roleColor(theme, role.role),
+                    showAlpha = role.role in ALPHA_ROLES,
+                    onChange = { onChange(withRole(theme, role.role, it, linked)) },
+                )
+            }
         }
-        for (role in face.colorRoles) {
-            ColorRowSheet(
-                label = role.label,
-                hint = role.hint,
-                color = roleColor(theme, role.role),
-                showAlpha = role.role in ALPHA_ROLES,
-                onChange = { onChange(withRole(theme, role.role, it, linked)) },
+    }
+
+    // Segment display settings.
+    if ("segments" in caps) {
+        SettingsCard("Segments") {
+            LabeledSlider("Thickness", clock.options.segThickness, 0.08f..0.3f, "%.0f%%".format(clock.options.segThickness * 100f), default = 0.16f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(segThickness = it))))
+            }
+            LabeledSlider("Slant", clock.options.segSlant, 0f..0.4f, "%.0f%%".format(clock.options.segSlant * 250f), default = 0f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(segSlant = it))))
+            }
+            if (clock.variant == "lcd") {
+                LabeledSlider("Unlit segments", clock.options.ghost, 0f..1f, "%.0f%%".format(clock.options.ghost * 100f), default = 0.15f) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(ghost = it))))
+                }
+            }
+        }
+    }
+
+    if ("digitSize" in caps) {
+        SettingsCard("Digit sizes", subtitle = "Hours and minutes can have different sizes. They share a bottom line.") {
+            val scale = clock.options.minuteScale
+            val mode = when {
+                scale in 0.95f..1.05f -> "equal"
+                scale < 0.95f -> "bigHours"
+                else -> "bigMinutes"
+            }
+            SegmentedRow(
+                options = listOf("equal" to "Equal", "bigHours" to "Big hours", "bigMinutes" to "Big minutes"),
+                selected = mode,
+                onSelect = {
+                    val v = when (it) { "bigHours" -> 0.7f; "bigMinutes" -> 1.3f; else -> 1f }
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(minuteScale = v))))
+                },
             )
+            LabeledSlider("Minutes compared to hours", scale, 0.5f..1.5f, "%.0f%%".format(scale * 100f), default = 1f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(minuteScale = it))))
+            }
+        }
+    }
+
+    if ("ampm" in caps) {
+        SettingsCard("AM / PM", subtitle = "A small AM or PM marker beside the digits.") {
+            val ampm = clock.ampm
+            fun edit(a: dev.halftoneclock.settings.AmPm) = onChange(theme.copy(clock = clock.copy(ampm = a)))
+            SwitchRow(title = "Show AM / PM", checked = ampm.enabled, onChecked = { edit(ampm.copy(enabled = it)) })
+            if (ampm.enabled) {
+                Text("Position", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                SegmentedRow(
+                    options = listOf("top" to "Top", "middle" to "Middle", "bottom" to "Bottom"),
+                    selected = ampm.position,
+                    onSelect = { edit(ampm.copy(position = it)) },
+                )
+                LabeledSlider("Size", ampm.size, 0.03f..0.2f, "%.0f%%".format(ampm.size * 100f), default = 0.08f) {
+                    edit(ampm.copy(size = it))
+                }
+                Text("Font", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+                FontField(fontId = ampm.font, onPick = { edit(ampm.copy(font = it)) })
+                SwitchRow(
+                    title = "Same color as the clock text",
+                    checked = ampm.color == null,
+                    onChecked = { edit(ampm.copy(color = if (it) null else clock.textColor)) },
+                )
+                val own = ampm.color
+                if (own != null) {
+                    ColorRowSheet(
+                        label = "Color",
+                        hint = "The color of AM / PM",
+                        color = own,
+                        showAlpha = true,
+                        onChange = { edit(ampm.copy(color = it)) },
+                    )
+                }
+                SwitchRow(
+                    title = "Only in 12 hour mode",
+                    subtitle = "Turn off to show it in 24 hour mode as well.",
+                    checked = ampm.onlyIn12Hour,
+                    onChecked = { edit(ampm.copy(onlyIn12Hour = it)) },
+                )
+            }
         }
     }
 
@@ -631,8 +731,8 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
             }
             if ("pattern" in caps) {
                 Text("Dot pattern", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                ChipRow(
-                    options = listOf("rings" to "Rings", "sunflower" to "Sunflower", "grid" to "Square grid", "hex" to "Hex grid"),
+                SegmentedRow(
+                    options = listOf("rings" to "Rings", "sunflower" to "Sunflower", "grid" to "Square", "hex" to "Hex"),
                     selected = clock.options.pattern,
                     onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(pattern = it)))) },
                 )
@@ -717,7 +817,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
 
     if ("markers" in caps) {
         SettingsCard("Hour markers") {
-            ChipRow(
+            SegmentedRow(
                 options = listOf("dots" to "Dots", "bars" to "Bars", "numerals" to "Numbers", "none" to "None"),
                 selected = clock.markerStyle,
                 onSelect = { onChange(theme.copy(clock = clock.copy(markerStyle = it))) },

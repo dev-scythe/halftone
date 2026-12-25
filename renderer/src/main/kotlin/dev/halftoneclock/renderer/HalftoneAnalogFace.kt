@@ -70,31 +70,21 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             else -> markerRadius = rings(pts, cx, cy, radius, spacing)
         }
 
-        // 2. Hour markers: the nearest full-size point of each hour position.
+        // 2. Hour markers: each sits at its exact hour angle. Dots under it are removed, and for the
+        // four main markers the dots around it shrink a little instead of leaving a bald patch.
         val integrated = clock.markerStyle == "dots"
-        val markerAt = IntArray(12) { -1 }
+        val markerX = FloatArray(12)
+        val markerY = FloatArray(12)
         val removed = BooleanArray(pts.n)
+        val shrink = FloatArray(pts.n) { 1f }
         if (integrated) {
             for (k in 0 until 12) {
-                val tx = cx + markerRadius * sinDeg(k * 30f)
-                val ty = cy - markerRadius * cosDeg(k * 30f)
-                var best = -1
-                var bestD = Float.MAX_VALUE
+                markerX[k] = cx + markerRadius * sinDeg(k * 30f)
+                markerY[k] = cy - markerRadius * cosDeg(k * 30f)
                 for (i in 0 until pts.n) {
-                    if (pts.ws[i] < 0.99f) continue
-                    val d = hypot(pts.xs[i] - tx, pts.ys[i] - ty)
-                    if (d < bestD) { bestD = d; best = i }
-                }
-                markerAt[k] = best
-            }
-            for (k in 0 until 12) {
-                val m = markerAt[k]
-                if (m < 0) continue
-                removed[m] = true
-                if (k % 3 == 0) {
-                    for (i in 0 until pts.n) {
-                        if (hypot(pts.xs[i] - pts.xs[m], pts.ys[i] - pts.ys[m]) < spacing * 1.05f) removed[i] = true
-                    }
+                    val d = hypot(pts.xs[i] - markerX[k], pts.ys[i] - markerY[k])
+                    if (d < spacing * 0.55f) removed[i] = true
+                    else if (k % 3 == 0 && d < spacing * 1.15f) shrink[i] = min(shrink[i], 0.6f)
                 }
             }
         }
@@ -107,10 +97,10 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             }
             "bottom" -> ((y - (cy - radius)) / (2f * radius)).coerceIn(0f, 1f).pow(1.2f)
             "ring" -> if (d < radius * 0.5f) -1f else ((d - radius * 0.5f) / (radius * 0.5f)).coerceIn(0f, 1f)
-            else -> (d / radius).pow(1.5f)
+            else -> (d / radius).pow(1.1f)
         }
 
-        fun dotRadius(g: Float): Float = min(maxDot * (0.12f + 0.88f * g), dotLimit)
+        fun dotRadius(g: Float): Float = min(maxDot * (0.2f + 0.8f * g), dotLimit)
 
         // 3. Fade out.
         val fadeAmount = opt.fadeOut
@@ -137,7 +127,7 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             val d = hypot(x - cx, y - cy)
             val g = grow(x, y, d)
             if (g < 0f) continue
-            val r = dotRadius(g) * pts.ws[i]
+            val r = dotRadius(g) * pts.ws[i] * shrink[i]
             if (r < 0.4f) continue
             val a = fade(x, y, d)
             if (a < 0.03f) continue
@@ -151,10 +141,8 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             val markerColor = clock.markerColor.toArgb()
             val markers = DotBatch(12)
             for (k in 0 until 12) {
-                val m = markerAt[k]
-                if (m < 0) continue
                 val r = spacing * (if (k % 3 == 0) 0.8f else 0.58f) * opt.dotSize.coerceIn(0.7f, 1.4f)
-                markers.add(pts.xs[m], pts.ys[m], r)
+                markers.add(markerX[k], markerY[k], r)
             }
             markers.draw(canvas, painter, markerColor, shadow = opt.shadow, shadowRgb = haloRgb, spread = spacing * 0.35f)
         } else {
@@ -186,7 +174,9 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         for (k in 1..count) {
             val r = k * step
             val circumference = (2.0 * PI * r / spacing).toFloat()
-            val n = if (k == 1) 6 else max(12, 12 * (circumference / 12f).roundToInt())
+            // Each ring gets the count that matches its length, so the gaps stay even from ring to ring.
+            // Only the marker ring is a multiple of twelve, so the hour markers land on dots.
+            val n = if (k == markerRing) max(12, 12 * (circumference / 12f).roundToInt()) else max(6, circumference.roundToInt())
             val offset = if (k == markerRing || k % 2 == 0) 0f else 180f / n
             for (i in 0 until n) {
                 val deg = i * 360f / n + offset

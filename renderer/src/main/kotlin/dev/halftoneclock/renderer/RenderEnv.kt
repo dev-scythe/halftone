@@ -8,6 +8,10 @@ package dev.halftoneclock.renderer
  * @param systemAccent Material You accent color (ARGB), null before Android 12
  * @param density pixels per dp of the bitmap being drawn; faces with real-size dot grids use it
  * @param dateText short weekday and date such as "Wed 23 Dec", empty when not provided
+ * @param nowMillis the moment being drawn, for the date, week and time zone elements
+ * @param batteryPercent 0..100, or -1 when unknown
+ * @param charging true while the phone is charging
+ * @param nextAlarmMillis when the next alarm rings, 0 when none is set
  */
 data class RenderEnv(
     val time: ClockTime = ClockTime.now(),
@@ -17,4 +21,8 @@ data class RenderEnv(
     val systemAccent: Int? = null,
     val density: Float = 2.75f,
     val dateText: String = "",
+    val nowMillis: Long = System.currentTimeMillis(),
+    val batteryPercent: Int = -1,
+    val charging: Boolean = false,
+    val nextAlarmMillis: Long = 0L,
 )

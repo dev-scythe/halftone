@@ -20,6 +20,7 @@ class ClockRenderer {
     private var cachedHeight = 0
     private var cachedDensity = 0f
     private var cachedStatic: Bitmap? = null
+    private var cachedArea: RectF? = null
 
     /**
      * Draws [saved] for the given [env]. The saved theme is first adapted to the wallpaper
@@ -31,19 +32,26 @@ class ClockRenderer {
         val w = widthPx.coerceIn(1, MAX_SIDE)
         val h = heightPx.coerceIn(1, MAX_SIDE)
         val face = FaceRegistry.find(theme.clock)
-        val area = faceArea(theme, w, h)
+        val info = FaceRegistry.info(theme.clock.face)
+
+        // The info elements take their room first, then the AM/PM marker takes some beside the digits.
+        val info0 = InfoElements.layout(theme, faceArea(theme, w, h), env)
+        val badge = InfoElements.badge(theme, info0.clockArea, env, face, "ampm" in info.capabilities)
+        val area = badge?.faceArea ?: info0.clockArea
 
         val staticLayer = staticLayer(theme, w, h, face, area, env)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(staticLayer, 0f, 0f, null)
         face.drawDynamic(canvas, area, theme, env)
+        if (badge != null) InfoElements.drawBadge(canvas, badge)
+        InfoElements.draw(canvas, info0, theme, env)
         return out
     }
 
     private fun staticLayer(theme: Theme, w: Int, h: Int, face: FaceRenderer, area: RectF, env: RenderEnv): Bitmap {
         val cached = cachedStatic
-        if (cached != null && !cached.isRecycled && cachedTheme == theme && cachedWidth == w && cachedHeight == h && cachedDensity == env.density) {
+        if (cached != null && !cached.isRecycled && cachedTheme == theme && cachedWidth == w && cachedHeight == h && cachedDensity == env.density && cachedArea == area) {
             return cached
         }
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -55,6 +63,7 @@ class ClockRenderer {
         cachedHeight = h
         cachedDensity = env.density
         cachedStatic = bitmap
+        cachedArea = RectF(area)
         return bitmap
     }
 

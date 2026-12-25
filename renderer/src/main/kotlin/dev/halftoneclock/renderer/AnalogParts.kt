@@ -26,7 +26,7 @@ internal class AnalogParts(private val theme: Theme) {
     private val matrix = Matrix()
 
     /** Draws the twelve hour markers on a ring of radius [ring] in the theme's marker style. */
-    fun drawMarkers(canvas: Canvas, cx: Float, cy: Float, size: Float, ring: Float) {
+    fun drawMarkers(canvas: Canvas, cx: Float, cy: Float, size: Float, ring: Float, numeralBox: Float = 0.09f) {
         val clock = theme.clock
         val halo = clock.hands.halo.toArgb()
         val color = clock.markerColor.toArgb()
@@ -54,7 +54,7 @@ internal class AnalogParts(private val theme: Theme) {
                 paint.style = Paint.Style.FILL
             }
             "numerals" -> {
-                val box = RectF(0f, 0f, size * 0.09f, size * 0.09f)
+                val box = RectF(0f, 0f, size * numeralBox, size * numeralBox)
                 fitter.fit("00", box)
                 for (k in 1..12) {
                     val deg = k * 30f

@@ -16,6 +16,9 @@ import dev.halftoneclock.settings.Theme
 interface FaceRenderer {
     fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv)
     fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv)
+
+    /** Where the digits are drawn inside [area], so the AM/PM marker can sit beside them. null = unknown. */
+    fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF? = null
 }
 
 data class VariantInfo(val id: String, val label: String)
@@ -87,7 +90,7 @@ object FaceRegistry {
                 VariantInfo("inline", "Inline"),
                 VariantInfo("stacked", "Stacked"),
             ),
-            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "bgDots", "font"),
+            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "bgDots", "font", "ampm"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Dots", "The digits and the faint dots behind them"),
             ),
@@ -102,7 +105,7 @@ object FaceRegistry {
                 VariantInfo("horizontal", "Horizontal"),
                 VariantInfo("vertical", "Vertical"),
             ),
-            capabilities = setOf("cards", "font"),
+            capabilities = setOf("cards", "font", "ampm"),
             colorRoles = listOf(
                 ColorRoleInfo("text", "Digits", "The numbers on the cards"),
                 ColorRoleInfo("card", "Cards", "The flip cards themselves"),
@@ -117,7 +120,7 @@ object FaceRegistry {
                 VariantInfo("round", "Round"),
                 VariantInfo("square", "Square"),
             ),
-            capabilities = setOf("dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "font"),
+            capabilities = setOf("dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "font", "ampm"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Lit dots", "The dots that make up the digits"),
                 ColorRoleInfo("accent", "Colon", "The colon between hours and minutes (classic resolution)"),
@@ -140,6 +143,21 @@ object FaceRegistry {
                 ColorRoleInfo("dots", "Minute ring", "The outer ring that shows minutes"),
                 ColorRoleInfo("accent", "Hour ring", "The inner ring that shows hours"),
                 ColorRoleInfo("text", "Time text", "The digits in the middle"),
+            ),
+            onSelect = { it.copy(options = FaceOptions(), leadingZero = false) },
+        ),
+        FaceInfo(
+            id = "segment",
+            label = "Segment display",
+            kind = "digital",
+            variants = listOf(
+                VariantInfo("lcd", "LCD"),
+                VariantInfo("clean", "Clean"),
+            ),
+            capabilities = setOf("segments", "digitSize", "leadingZero", "ampm"),
+            colorRoles = listOf(
+                ColorRoleInfo("dots", "Lit segments", "The segments that are on"),
+                ColorRoleInfo("markers", "Unlit segments", "The faint segments that are off (LCD)"),
             ),
             onSelect = { it.copy(options = FaceOptions(), leadingZero = false) },
         ),
@@ -171,6 +189,7 @@ object FaceRegistry {
         "dot-matrix" -> DotMatrixFace(clock.variant)
         "ring" -> RingFace(clock.variant)
         "line-art" -> LineArtAnalogFace(clock.variant)
+        "segment" -> SegmentFace(clock.variant)
         else -> HalftoneAnalogFace(clock.variant)
     }
 }

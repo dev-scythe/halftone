@@ -8,8 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,53 +50,65 @@ private fun familyFor(id: String): FontFamily? = FontLibrary.typeface(id)?.let {
  * as a sample. The font applies at once so the preview above the sheet updates live. "Done" keeps
  * the choice; closing the sheet any other way puts back the font from when it was opened.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    var original by rememberSaveable { mutableStateOf(clock.font) }
-    var showLicenses by remember { mutableStateOf(false) }
-    val current = FontLibrary.info(clock.font)
-
     SettingsCard(
         "Font",
         subtitle = "Not every font suits every clock face. Check the preview, and go back to Default if one looks off.",
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { original = clock.font; open = true },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    current?.label ?: "Default",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = familyFor(clock.font),
-                )
-                Text(
-                    current?.group ?: "The face's own font",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = { original = clock.font; open = true }) { Text("Change") }
-        }
+        FontField(
+            fontId = clock.font,
+            onPick = onPick,
+            note = if (face.id == "dot-matrix" && clock.options.resolution in setOf("auto", "classic")) {
+                "The Classic and Auto dot density use the clock's built-in digits. Choose Coarse, Medium, Fine or Ultra to use this font."
+            } else null,
+        )
+    }
+}
 
-        val hint = current?.hint
-        if (hint != null) {
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        if (face.id == "dot-matrix" && clock.options.resolution in setOf("auto", "classic")) {
+/** One font choice as a row (current font and a Change button) that opens the font sheet. Used inside cards. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FontField(fontId: String, onPick: (String) -> Unit, note: String? = null) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var original by rememberSaveable { mutableStateOf(fontId) }
+    var showLicenses by remember { mutableStateOf(false) }
+    val current = FontLibrary.info(fontId)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { original = fontId; open = true },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                "The Classic and Auto dot density use the clock's built-in digits. Choose Coarse, Medium, Fine or Ultra to use this font.",
+                current?.label ?: "Default",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = familyFor(fontId),
+            )
+            Text(
+                current?.group ?: "The face's own font",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
             )
         }
-        TextButton(onClick = { showLicenses = true }) { Text("Font licenses") }
+        TextButton(onClick = { original = fontId; open = true }) { Text("Change") }
     }
+
+    val hint = current?.hint
+    if (hint != null) {
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (note != null) {
+        Text(
+            note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    TextButton(onClick = { showLicenses = true }) { Text("Font licenses") }
 
     if (open) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -109,7 +120,7 @@ fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
             scrimColor = Color.Transparent,
         ) {
             FontSheetContent(
-                selected = clock.font,
+                selected = fontId,
                 height = sheetHeight,
                 onPick = onPick,
                 onCancel = { onPick(original); open = false },
@@ -122,7 +133,6 @@ fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
     if (showLicenses) FontLicensesDialog { showLicenses = false }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FontSheetContent(
     selected: String,
@@ -147,9 +157,12 @@ private fun FontSheetContent(
             Button(onClick = onDone) { Text("Done") }
         }
         FontRow(null, selected = selected == FontLibrary.DEFAULT_ID) { onPick(FontLibrary.DEFAULT_ID) }
-        FlowRow(
+        Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
         ) {
             for (g in groups) {
                 FilterChip(selected = g == group, onClick = { group = g }, label = { Text(g) })
@@ -188,7 +201,7 @@ private fun FontRow(font: FontInfo?, selected: Boolean, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (font.hint != null) {
-                Text(font.hint!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(font.hint!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (font != null) Text("10:45", fontFamily = family, fontSize = 20.sp)

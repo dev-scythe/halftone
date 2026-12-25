@@ -19,8 +19,12 @@ import kotlin.math.sqrt
 class ClockWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        for (id in appWidgetIds) updateWidget(context, appWidgetManager, id)
         MinuteAlarm.schedule(context)
+        try {
+            for (id in appWidgetIds) updateWidget(context, appWidgetManager, id)
+        } catch (e: Exception) {
+            // Leave the old picture; the next minute tries again.
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -49,15 +53,29 @@ class ClockWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             MinuteAlarm.ACTION_TICK,
             Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED -> {
-                // Stop the alarm chain when the last widget is gone.
-                if (updateAll(context) > 0) MinuteAlarm.schedule(context)
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                // The next alarm is set before drawing, so a failed redraw can never end the chain.
+                // The chain stops only when the last widget is gone.
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java))
+                if (ids.isNotEmpty()) MinuteAlarm.schedule(context)
+                try {
+                    for (id in ids) updateWidget(context, manager, id)
+                } catch (e: Exception) {
+                    // Leave the old picture; the next minute tries again.
+                }
             }
         }
     }
 
     companion object {
         private val renderer = ClockRenderer()
+
+        fun hasWidgets(context: Context): Boolean {
+            val manager = AppWidgetManager.getInstance(context)
+            return manager.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java)).isNotEmpty()
+        }
 
         /** Redraws every placed widget. Returns how many there are. */
         fun updateAll(context: Context): Int {

@@ -52,9 +52,11 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
                 paint.style = Paint.Style.STROKE
             }
             else -> {
-                // "bars" and "numerals": sixty ticks, longer at the hours.
+                // "bars": sixty ticks, longer at the hours. "numerals": only the minute ticks,
+                // the numbers take the place of the hour ticks.
                 for (k in 0 until 60) {
                     val hour = k % 5 == 0
+                    if (hour && clock.markerStyle == "numerals") continue
                     val len = size * if (hour) 0.05f else 0.022f
                     val deg = k * 6f
                     paint.strokeWidth = size * if (hour) 0.01f else 0.005f
@@ -70,11 +72,16 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
             }
         }
         paint.style = Paint.Style.FILL
-        if (clock.markerStyle == "numerals") parts.drawMarkers(canvas, cx, cy, size, outer * 0.68f)
+        if (clock.markerStyle == "numerals") parts.drawMarkers(canvas, cx, cy, size, outer - size * 0.066f, numeralBox = 0.07f)
     }
 
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val size = min(area.width(), area.height())
-        AnalogParts(theme).drawHands(canvas, area.centerX(), area.centerY(), size, env.time)
+        // With numbers at the rim, the minute hand stops short so its tip never covers one.
+        val shown = if (theme.clock.markerStyle == "numerals" && variant != "minimal") {
+            val hands = theme.clock.hands
+            theme.copy(clock = theme.clock.copy(hands = hands.copy(minute = hands.minute.copy(length = min(hands.minute.length, 0.36f)))))
+        } else theme
+        AnalogParts(shown).drawHands(canvas, area.centerX(), area.centerY(), size, env.time)
     }
 }

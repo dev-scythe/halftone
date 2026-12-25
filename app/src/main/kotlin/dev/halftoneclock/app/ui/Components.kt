@@ -52,12 +52,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.halftoneclock.settings.ColorSpec
 import kotlin.math.abs
 
@@ -531,7 +533,7 @@ fun SchemeRow(schemes: List<ColorScheme>, isSelected: (ColorScheme) -> Boolean, 
                     modifier = Modifier
                         .size(58.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(parseHex(scheme.card ?: "#262626")))
+                        .background(Color(parseHex(scheme.card ?: if (Color(parseHex(scheme.ink)).luminance() < 0.3f) "#E6E3DA" else "#262626")))
                         .border(
                             if (selected) 3.dp else 1.dp,
                             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
@@ -566,7 +568,9 @@ fun SegmentedRow(options: List<Pair<String, String>>, selected: String, onSelect
                 selected = id == selected,
                 onClick = { onSelect(id) },
                 shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index, options.size),
-            ) { Text(label, maxLines = 1) }
+                icon = {},
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+            ) { Text(label, maxLines = 1, fontSize = 13.sp) }
         }
     }
 }
