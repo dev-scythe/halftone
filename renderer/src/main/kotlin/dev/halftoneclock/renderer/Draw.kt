@@ -97,13 +97,21 @@ internal class DotBatch(capacity: Int) {
     private val ys = FloatArray(capacity)
     private val rs = FloatArray(capacity)
     private val corners = IntArray(capacity)
+    private val alphas = FloatArray(capacity)
     var size = 0
         private set
 
-    fun add(x: Float, y: Float, r: Float, cornerMask: Int = 0) {
+    /** @param alpha 0..1 multiplier on the batch color, for faded dots */
+    fun add(x: Float, y: Float, r: Float, cornerMask: Int = 0, alpha: Float = 1f) {
         if (size >= xs.size) return
-        xs[size] = x; ys[size] = y; rs[size] = r; corners[size] = cornerMask
+        xs[size] = x; ys[size] = y; rs[size] = r; corners[size] = cornerMask; alphas[size] = alpha
         size++
+    }
+
+    private fun withAlpha(color: Int, a: Float): Int {
+        if (a >= 0.999f) return color
+        val al = ((color ushr 24) * a).toInt().coerceIn(0, 255)
+        return (al shl 24) or (color and 0xFFFFFF)
     }
 
     /**
@@ -119,10 +127,10 @@ internal class DotBatch(capacity: Int) {
             val rgb = shadowRgb and 0xFFFFFF
             val outer = ((0.22f * shadow) * 255f).toInt().coerceIn(0, 255) shl 24 or rgb
             val inner = ((0.40f * shadow) * 255f).toInt().coerceIn(0, 255) shl 24 or rgb
-            for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i] + spread, outer)
-            for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i] + spread * 0.5f, inner)
+            for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i] + spread, withAlpha(outer, alphas[i]))
+            for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i] + spread * 0.5f, withAlpha(inner, alphas[i]))
         }
-        for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i], color, corners[i], rounding)
+        for (i in 0 until size) painter.draw(canvas, xs[i], ys[i], rs[i], withAlpha(color, alphas[i]), corners[i], rounding)
     }
 }
 

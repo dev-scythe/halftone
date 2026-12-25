@@ -4,31 +4,47 @@ import android.graphics.Canvas
 import android.graphics.RectF
 import dev.halftoneclock.settings.Theme
 import kotlin.math.PI
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
- * Analog clock whose dial is a halftone dot field.
+ * Analog clock whose dial is a halftone dot field, always a true circle.
  *
- * Variants:
- * - "radial": dots grow from the center toward the edge
- * - "corner": dots grow from the top right toward the bottom left
- * - "bottom": dots grow from the top toward the bottom
- * - "ring": a band of dots around an empty middle, the easiest to read
+ * Dot layouts (option "pattern"): concentric rings, sunflower (golden-angle spiral), square grid
+ * and hex grid. The rings and the sunflower fit the circle by construction. The two grids keep their
+ * grid, and the stepped rim is filled with smaller dots on a finer sub-grid of the same lattice
+ * (option "edgeDetail").
  *
- * A square grid cut into a circle has a stair-stepped edge. With the "round edge" option the grid
- * stops a little short of the rim, and two rings of smaller dots, placed exactly on circles, finish
- * the dial so its outline is a true circle.
+ * Variants (how the dot size changes over the dial): "radial", "corner", "bottom", "ring".
  *
- * With the "dots" marker style, the hour markers are part of the dot field: the grid dot at each
- * hour position becomes a larger marker dot, and the dots around the main four are cleared.
- * The other marker styles (bars, numerals) are drawn over the dial with a halo.
+ * Fade out (options "fadeOut", "fadeStyle", "fadeAngle") makes dots more transparent toward the rim,
+ * toward one side, or away from an off-center spot. It works on every layout and variant. The hour
+ * markers are never faded.
+ *
+ * With the "dots" marker style, each hour marker is a dot of the field itself: the point nearest to
+ * the marker position becomes a larger dot, and the dots around the main four are cleared.
  */
 internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
+
+    /** A growable list of dot positions with a size factor (1 = full size, 0.5 = half, and so on). */
+    private class Points {
+        var xs = FloatArray(512)
+        var ys = FloatArray(512)
+        var ws = FloatArray(512)
+        var n = 0
+        fun add(x: Float, y: Float, w: Float) {
+            if (n >= MAX_POINTS) return
+            if (n == xs.size) {
+                xs = xs.copyOf(n * 2); ys = ys.copyOf(n * 2); ws = ws.copyOf(n * 2)
+            }
+            xs[n] = x; ys[n] = y; ws[n] = w
+            n++
+        }
+    }
 
     override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val clock = theme.clock
@@ -37,31 +53,48 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         val cx = area.centerX()
         val cy = area.centerY()
         val radius = size * 0.48f
-
         val spacing = size * opt.dotSpacing
         val maxDot = spacing * 0.46f * opt.dotSize * (1f - 0.4f * opt.clarity)
         val dotLimit = spacing * 0.65f
         val cornerSpan = radius * 2f * 1.4142135f
         val color = clock.dotColor.toArgb(1f - 0.55f * opt.clarity)
         val painter = DotPainter(opt.dotShape)
-        val steps = ceil(radius / spacing).toInt()
-        val roundEdge = opt.roundEdge
 
-        // Marker cells: where the hour markers sit on the grid. Map of cell to "major".
+        // 1. The dot positions.
+        val pts = Points()
+        var markerRadius = radius * 0.82f
+        when (opt.pattern) {
+            "sunflower" -> sunflower(pts, cx, cy, radius, spacing)
+            "grid" -> lattice(pts, cx, cy, radius, spacing, spacing, false, opt.edgeDetail.coerceIn(0, 2))
+            "hex" -> lattice(pts, cx, cy, radius, spacing, spacing * HEX_ROW, true, opt.edgeDetail.coerceIn(0, 2))
+            else -> markerRadius = rings(pts, cx, cy, radius, spacing)
+        }
+
+        // 2. Hour markers: the nearest full-size point of each hour position.
         val integrated = clock.markerStyle == "dots"
-        val markerCells = HashMap<Long, Boolean>()
-        val cleared = HashSet<Long>()
-        val markerRing = radius * 0.82f
+        val markerAt = IntArray(12) { -1 }
+        val removed = BooleanArray(pts.n)
         if (integrated) {
             for (k in 0 until 12) {
-                val major = k % 3 == 0
-                val i = ((markerRing * sinDeg(k * 30f)) / spacing).roundToInt()
-                val j = ((-markerRing * cosDeg(k * 30f)) / spacing).roundToInt()
-                markerCells[key(i, j)] = major
-                cleared.add(key(i, j))
-                if (major) {
-                    cleared.add(key(i + 1, j)); cleared.add(key(i - 1, j))
-                    cleared.add(key(i, j + 1)); cleared.add(key(i, j - 1))
+                val tx = cx + markerRadius * sinDeg(k * 30f)
+                val ty = cy - markerRadius * cosDeg(k * 30f)
+                var best = -1
+                var bestD = Float.MAX_VALUE
+                for (i in 0 until pts.n) {
+                    if (pts.ws[i] < 0.99f) continue
+                    val d = hypot(pts.xs[i] - tx, pts.ys[i] - ty)
+                    if (d < bestD) { bestD = d; best = i }
+                }
+                markerAt[k] = best
+            }
+            for (k in 0 until 12) {
+                val m = markerAt[k]
+                if (m < 0) continue
+                removed[m] = true
+                if (k % 3 == 0) {
+                    for (i in 0 until pts.n) {
+                        if (hypot(pts.xs[i] - pts.xs[m], pts.ys[i] - pts.ys[m]) < spacing * 1.05f) removed[i] = true
+                    }
                 }
             }
         }
@@ -79,72 +112,49 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
 
         fun dotRadius(g: Float): Float = min(maxDot * (0.12f + 0.88f * g), dotLimit)
 
-        val ringCount = max(8, ceil(2.0 * PI * radius / spacing).toInt())
-        val batch = DotBatch((2 * steps + 1) * (2 * steps + 1) + 2 * ringCount + 16)
-
-        // The grid. With a round edge it stops short of the rim, where the rings of small dots take over.
-        val gridLimit = if (roundEdge) radius - spacing * 1.5f else radius
-        for (i in -steps..steps) {
-            for (j in -steps..steps) {
-                if (key(i, j) in cleared) continue
-                val x = cx + i * spacing
-                val y = cy + j * spacing
-                val d = hypot(x - cx, y - cy)
-                if (d > gridLimit) continue
-                val g = grow(x, y, d)
-                if (g < 0f) continue
-                val r = dotRadius(g)
-                if (r < 0.4f) continue
-                batch.add(x, y, r)
+        // 3. Fade out.
+        val fadeAmount = opt.fadeOut
+        val fadeSin = sinDeg(opt.fadeAngle)
+        val fadeCos = cosDeg(opt.fadeAngle)
+        val spotX = cx + radius * 0.45f * fadeSin
+        val spotY = cy - radius * 0.45f * fadeCos
+        fun fade(x: Float, y: Float, d: Float): Float {
+            if (fadeAmount <= 0.01f) return 1f
+            val t = when (opt.fadeStyle) {
+                "direction" -> smooth(-0.15f, 1f, ((x - cx) * fadeSin - (y - cy) * fadeCos) / radius)
+                "spot" -> smooth(0.1f, 1.15f, hypot(x - spotX, y - spotY) / radius)
+                else -> smooth(0.3f, 1f, d / radius)
             }
+            return 1f - fadeAmount * t
         }
 
-        // The edge: an outer ring and a smaller inner ring, both exactly on circles.
-        if (roundEdge) {
-            val markerSpots = ArrayList<FloatArray>()
-            if (integrated) {
-                for (cell in markerCells.keys) {
-                    markerSpots.add(floatArrayOf(cx + (cell shr 32).toInt() * spacing, cy + cell.toInt() * spacing))
-                }
-            }
-            fun nearMarker(x: Float, y: Float): Boolean =
-                markerSpots.any { hypot(x - it[0], y - it[1]) < spacing * 1.15f }
-
-            val outerR = radius
-            val innerR = radius - spacing
-            val innerCount = max(8, ceil(2.0 * PI * innerR / spacing).toInt())
-            for (k in 0 until ringCount) {
-                val deg = k * 360f / ringCount
-                val x = cx + outerR * sinDeg(deg)
-                val y = cy - outerR * cosDeg(deg)
-                val g = grow(x, y, outerR)
-                if (g < 0f) continue
-                val r = dotRadius(g) * 0.8f
-                if (r >= 0.4f) batch.add(x, y, r)
-            }
-            for (k in 0 until innerCount) {
-                val deg = (k + 0.5f) * 360f / innerCount
-                val x = cx + innerR * sinDeg(deg)
-                val y = cy - innerR * cosDeg(deg)
-                if (nearMarker(x, y)) continue
-                val g = grow(x, y, innerR)
-                if (g < 0f) continue
-                val r = dotRadius(g) * 0.6f
-                if (r >= 0.4f) batch.add(x, y, r)
-            }
+        // 4. Draw the dial dots.
+        val batch = DotBatch(pts.n + 16)
+        for (i in 0 until pts.n) {
+            if (removed[i]) continue
+            val x = pts.xs[i]
+            val y = pts.ys[i]
+            val d = hypot(x - cx, y - cy)
+            val g = grow(x, y, d)
+            if (g < 0f) continue
+            val r = dotRadius(g) * pts.ws[i]
+            if (r < 0.4f) continue
+            val a = fade(x, y, d)
+            if (a < 0.03f) continue
+            batch.add(x, y, r, alpha = a)
         }
-
         val haloRgb = clock.hands.halo.toArgb()
         batch.draw(canvas, painter, color, shadow = opt.shadow, shadowRgb = haloRgb, spread = spacing * 0.35f)
 
+        // 5. Markers.
         if (integrated) {
             val markerColor = clock.markerColor.toArgb()
-            val markers = DotBatch(16)
-            for ((cell, major) in markerCells) {
-                val i = (cell shr 32).toInt()
-                val j = cell.toInt()
-                val r = spacing * if (major) 0.8f else 0.58f
-                markers.add(cx + i * spacing, cy + j * spacing, r * opt.dotSize.coerceIn(0.7f, 1.4f))
+            val markers = DotBatch(12)
+            for (k in 0 until 12) {
+                val m = markerAt[k]
+                if (m < 0) continue
+                val r = spacing * (if (k % 3 == 0) 0.8f else 0.58f) * opt.dotSize.coerceIn(0.7f, 1.4f)
+                markers.add(pts.xs[m], pts.ys[m], r)
             }
             markers.draw(canvas, painter, markerColor, shadow = opt.shadow, shadowRgb = haloRgb, spread = spacing * 0.35f)
         } else {
@@ -152,10 +162,93 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         }
     }
 
-    private fun key(i: Int, j: Int): Long = (i.toLong() shl 32) or (j.toLong() and 0xFFFFFFFFL)
-
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val size = min(area.width(), area.height())
         AnalogParts(theme).drawHands(canvas, area.centerX(), area.centerY(), size, env.time)
+    }
+
+    private fun smooth(lo: Float, hi: Float, v: Float): Float {
+        val t = ((v - lo) / (hi - lo)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Concentric rings. The spacing is adjusted so the outermost ring lies exactly on the rim. Every
+     * ring from the second has a multiple of twelve dots so the hour markers land exactly on dots.
+     * Neighboring rings are staggered by half a step, except the marker ring.
+     * @return the radius of the ring the hour markers sit on
+     */
+    private fun rings(pts: Points, cx: Float, cy: Float, radius: Float, spacing: Float): Float {
+        val count = max(2, (radius / spacing).roundToInt())
+        val step = radius / count
+        val markerRing = max(2, (count * 0.82f).roundToInt())
+        pts.add(cx, cy, 1f)
+        for (k in 1..count) {
+            val r = k * step
+            val circumference = (2.0 * PI * r / spacing).toFloat()
+            val n = if (k == 1) 6 else max(12, 12 * (circumference / 12f).roundToInt())
+            val offset = if (k == markerRing || k % 2 == 0) 0f else 180f / n
+            for (i in 0 until n) {
+                val deg = i * 360f / n + offset
+                pts.add(cx + r * sinDeg(deg), cy - r * cosDeg(deg), 1f)
+            }
+        }
+        return markerRing * step
+    }
+
+    /** Sunflower: points at radius R*sqrt((i+0.5)/N), turned by the golden angle each time. */
+    private fun sunflower(pts: Points, cx: Float, cy: Float, radius: Float, spacing: Float) {
+        val n = ((PI * radius * radius) / (spacing * spacing)).toInt().coerceIn(12, 3000)
+        for (i in 0 until n) {
+            val r = radius * sqrt((i + 0.5f) / n)
+            val deg = i * GOLDEN_ANGLE
+            pts.add(cx + r * sinDeg(deg), cy - r * cosDeg(deg), 1f)
+        }
+    }
+
+    /**
+     * Square or hex lattice cut to a circle. Cells that cross the rim are split into 2x2 smaller cells,
+     * up to [detail] times; what remains is sized by how much of the cell lies inside the circle.
+     */
+    private fun lattice(pts: Points, cx: Float, cy: Float, radius: Float, w: Float, h: Float, hex: Boolean, detail: Int) {
+        val rows = (radius / h).toInt() + 2
+        val cols = (radius / w).toInt() + 2
+        for (j in -rows..rows) {
+            val shift = if (hex && (j and 1) != 0) w / 2f else 0f
+            for (i in -cols..cols) {
+                cell(pts, cx, cy, radius, cx + i * w + shift, cy + j * h, w, h, 0, detail, w)
+            }
+        }
+    }
+
+    private fun cell(
+        pts: Points, cx: Float, cy: Float, radius: Float,
+        x: Float, y: Float, w: Float, h: Float, depth: Int, maxDepth: Int, baseW: Float,
+    ) {
+        val d = hypot(x - cx, y - cy)
+        val halfDiagonal = hypot(w, h) / 2f
+        val scale = w / baseW
+        if (d + halfDiagonal <= radius) { pts.add(x, y, scale); return }
+        if (d - halfDiagonal > radius) return
+        if (maxDepth == 0) {
+            if (d <= radius) pts.add(x, y, 1f)
+            return
+        }
+        if (depth < maxDepth) {
+            for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
+                cell(pts, cx, cy, radius, x + sx * w / 4f, y + sy * h / 4f, w / 2f, h / 2f, depth + 1, maxDepth, baseW)
+            }
+            return
+        }
+        // Smallest cell: the dot shrinks with the part of the cell inside the circle.
+        val coverage = ((radius - d) / hypot(w, h) + 0.5f).coerceIn(0f, 1f)
+        if (coverage < 0.2f) return
+        pts.add(x, y, scale * (0.45f + 0.55f * coverage))
+    }
+
+    private companion object {
+        const val MAX_POINTS = 6000
+        const val GOLDEN_ANGLE = 137.50777f
+        const val HEX_ROW = 0.8660254f
     }
 }

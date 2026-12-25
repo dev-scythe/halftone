@@ -28,7 +28,7 @@ data class ColorRoleInfo(val role: String, val label: String, val hint: String)
  *
  * @param capabilities which controls make sense: "dotShape", "dotSize", "dotSpacing", "clarity",
  *   "resolution", "hands", "markers", "text", "cards", "ringWidth", "leadingZero", "date",
- *   "cornerRounding", "shadow", "roundEdge", "bgDots", "font"
+ *   "cornerRounding", "shadow", "pattern", "edgeDetail", "fade", "bgDots", "font"
  * @param colorRoles the colors to offer, in order. Roles: dots, markers, hands, accent, text, card
  * @param onSelect adjusts a clock when the user switches to this face (default options and the like)
  */
@@ -68,7 +68,7 @@ object FaceRegistry {
                 VariantInfo("bottom", "Rising"),
                 VariantInfo("ring", "Ring"),
             ),
-            capabilities = setOf("dotShape", "dotSize", "dotSpacing", "clarity", "hands", "markers", "roundEdge", "shadow", "font"),
+            capabilities = setOf("dotShape", "dotSize", "dotSpacing", "clarity", "hands", "markers", "pattern", "edgeDetail", "fade", "shadow", "font"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Dial dots", "The halftone pattern of the dial"),
                 ColorRoleInfo("markers", "Hour markers", "The twelve hour positions"),
