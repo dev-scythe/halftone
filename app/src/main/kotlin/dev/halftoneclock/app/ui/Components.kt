@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +82,7 @@ fun SettingsCard(title: String, subtitle: String? = null, content: @Composable (
             .fillMaxWidth()
             .padding(top = 12.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.animateContentSize().padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             if (subtitle != null) {
                 Text(
@@ -550,6 +551,21 @@ fun SchemeRow(schemes: List<ColorScheme>, isSelected: (ColorScheme) -> Boolean, 
                 }
                 Text(scheme.name, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp))
             }
+        }
+    }
+}
+
+/** A connected row of buttons for choosing one of a few short options. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun SegmentedRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    androidx.compose.material3.SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (id, label) ->
+            androidx.compose.material3.SegmentedButton(
+                selected = id == selected,
+                onClick = { onSelect(id) },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index, options.size),
+            ) { Text(label, maxLines = 1) }
         }
     }
 }

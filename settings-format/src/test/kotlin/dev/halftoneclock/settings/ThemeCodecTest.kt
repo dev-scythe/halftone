@@ -170,4 +170,31 @@ class ThemeCodecTest {
         assertEquals(true, theme.clock.options.roundEdge)
         assertEquals("all", theme.clock.options.bgDots)
     }
+
+    @Test
+    fun milestone3FieldsAreSanitized() {
+        val bad = ThemeCodec.decode(
+            """{"clock":{"options":{"pattern":"spiral","edgeDetail":9,"fadeOut":3,"fadeStyle":"zigzag","fadeAngle":-40}}}""",
+        )
+        assertEquals("rings", bad.clock.options.pattern)
+        assertEquals(2, bad.clock.options.edgeDetail)
+        assertEquals(1f, bad.clock.options.fadeOut)
+        assertEquals("edge", bad.clock.options.fadeStyle)
+        assertEquals(0f, bad.clock.options.fadeAngle)
+        val ok = ThemeCodec.decode(
+            """{"clock":{"options":{"pattern":"sunflower","edgeDetail":0,"fadeOut":0.5,"fadeStyle":"spot","fadeAngle":120}}}""",
+        )
+        assertEquals("sunflower", ok.clock.options.pattern)
+        assertEquals(0, ok.clock.options.edgeDetail)
+        assertEquals("spot", ok.clock.options.fadeStyle)
+        assertEquals(120f, ok.clock.options.fadeAngle)
+    }
+
+    @Test
+    fun olderFilesGetDefaultsForMilestone3Fields() {
+        val theme = ThemeCodec.decode("""{"clock":{"face":"halftone-analog"}}""")
+        assertEquals("rings", theme.clock.options.pattern)
+        assertEquals(1, theme.clock.options.edgeDetail)
+        assertEquals(0f, theme.clock.options.fadeOut)
+    }
 }

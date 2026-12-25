@@ -90,6 +90,23 @@ Add four repository secrets (Settings, Secrets and variables, Actions):
 
 Then push a tag such as `v0.1.0`. The workflow builds a signed release APK and publishes it as a GitHub Release.
 
+## Milestone 3: look and dial
+
+New in M3:
+- Halftone analog has four dot patterns: Rings, Sunflower, Square grid and Hex grid. The dial is always a true circle.
+- Square and hex grids have an Edge detail setting (Off, Fine, Finest) that fills the stepped rim with smaller dots.
+- Fade out (toward the edge, toward one side, or away from a spotlight) works on every pattern. Hour markers never fade.
+- The font picker is a bottom sheet with style tabs. Done keeps the font, closing the sheet any other way restores the old one.
+- Refreshed look: floating preview card, pill tabs with icons, two-column face cards, segmented controls, small animations.
+- Preview: the "drag the picture" hint fades away, a screenshot's status bar and dock are trimmed, and the widget picker shows a preview image.
+
+## Milestone 3 gate
+1. Halftone analog, each pattern: the outline is a round circle; hour markers sit on dots.
+2. Grid and Hex: Edge detail Off, Fine, Finest visibly fills the rim.
+3. Fade out: all three styles, with the direction slider.
+4. Font sheet: Cancel and swipe-down restore the old font, Done keeps it.
+5. The widget picker shows the new preview image.
+
 ## Milestone 2 gate
 
 In addition to the checklist below, check:

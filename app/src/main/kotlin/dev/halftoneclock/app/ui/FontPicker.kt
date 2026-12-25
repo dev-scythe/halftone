@@ -8,7 +8,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -32,13 +46,16 @@ import dev.halftoneclock.settings.Clock
 private fun familyFor(id: String): FontFamily? = FontLibrary.typeface(id)?.let { FontFamily(it) }
 
 /**
- * The font setting: shows the current font and opens a list of the bundled fonts, each drawn in
- * its own typeface with the time as a sample. The list sits inline so the live preview above
- * stays fully visible while you choose.
+ * The font setting: shows the current font and opens a bottom sheet (a bit taller than half the
+ * screen) with the fonts sorted into style tabs. Each font is drawn in its own typeface with the time
+ * as a sample. The font applies at once so the preview above the sheet updates live. "Done" keeps
+ * the choice; closing the sheet any other way puts back the font from when it was opened.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
+    var original by rememberSaveable { mutableStateOf(clock.font) }
     var showLicenses by remember { mutableStateOf(false) }
     val current = FontLibrary.info(clock.font)
 
@@ -49,7 +66,7 @@ fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { open = !open },
+                .clickable { original = clock.font; open = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -64,7 +81,7 @@ fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { open = !open }) { Text(if (open) "Close" else "Change") }
+            TextButton(onClick = { original = clock.font; open = true }) { Text("Change") }
         }
 
         val hint = current?.hint
@@ -79,28 +96,75 @@ fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-
-        if (open) {
-            FontRow(null, selected = clock.font == FontLibrary.DEFAULT_ID) { onPick(FontLibrary.DEFAULT_ID) }
-            var lastGroup = ""
-            for (font in FontLibrary.fonts) {
-                if (font.group != lastGroup) {
-                    lastGroup = font.group
-                    Text(
-                        font.group,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
-                    )
-                }
-                FontRow(font, selected = clock.font == font.id) { onPick(font.id) }
-            }
-        }
-
         TextButton(onClick = { showLicenses = true }) { Text("Font licenses") }
     }
 
+    if (open) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.58f).dp
+        ModalBottomSheet(
+            // Swiping down, tapping outside or going back all count as Cancel.
+            onDismissRequest = { onPick(original); open = false },
+            sheetState = sheetState,
+            scrimColor = Color.Transparent,
+        ) {
+            FontSheetContent(
+                selected = clock.font,
+                height = sheetHeight,
+                onPick = onPick,
+                onCancel = { onPick(original); open = false },
+                onDone = { open = false },
+                onLicenses = { showLicenses = true },
+            )
+        }
+    }
+
     if (showLicenses) FontLicensesDialog { showLicenses = false }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FontSheetContent(
+    selected: String,
+    height: Dp,
+    onPick: (String) -> Unit,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+    onLicenses: () -> Unit,
+) {
+    val groups = remember { FontLibrary.fonts.map { it.group }.distinct() }
+    val startGroup = FontLibrary.info(selected)?.group ?: groups.first()
+    var group by rememberSaveable { mutableStateOf(startGroup) }
+    Column(modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            Text(
+                "Font",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+            )
+            Button(onClick = onDone) { Text("Done") }
+        }
+        FontRow(null, selected = selected == FontLibrary.DEFAULT_ID) { onPick(FontLibrary.DEFAULT_ID) }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(vertical = 8.dp),
+        ) {
+            for (g in groups) {
+                FilterChip(selected = g == group, onClick = { group = g }, label = { Text(g) })
+            }
+        }
+        val fonts = remember(group) { FontLibrary.fonts.filter { it.group == group } }
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            items(fonts, key = { it.id }) { font ->
+                FontRow(font, selected = selected == font.id) { onPick(font.id) }
+            }
+            item {
+                TextButton(onClick = onLicenses) { Text("Font licenses") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -124,7 +188,7 @@ private fun FontRow(font: FontInfo?, selected: Boolean, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (font.hint != null) {
-                Text(font.hint!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(font.hint!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
         if (font != null) Text("10:45", fontFamily = family, fontSize = 20.sp)

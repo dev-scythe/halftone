@@ -89,7 +89,11 @@ fun HomeScreen() {
                     .fillMaxWidth()
                     .aspectRatio(1.4f)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF262626))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color(0xFF3A3A40), Color(0xFF17171A)),
+                        ),
+                    )
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {

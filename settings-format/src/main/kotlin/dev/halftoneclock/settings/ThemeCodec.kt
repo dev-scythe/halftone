@@ -23,6 +23,8 @@ object ThemeCodec {
     private val timeFormats = setOf("system", "12h", "24h")
     private val resolutions = setOf("auto", "classic", "low", "medium", "high", "ultra")
     private val bgDotModes = setOf("all", "fade", "text", "off")
+    private val patterns = setOf("rings", "sunflower", "grid", "hex")
+    private val fadeStyles = setOf("edge", "direction", "spot")
     private val fontIdPattern = Regex("^[a-z0-9-]{1,40}$")
 
     fun encode(theme: Theme): String = json.encodeToString(Theme.serializer(), theme)
@@ -87,6 +89,11 @@ object ThemeCodec {
             cornerRounding = clamp(c.options.cornerRounding, 0f, 1f),
             shadow = clamp(c.options.shadow, 0f, 1f),
             bgDots = if (c.options.bgDots in bgDotModes) c.options.bgDots else "all",
+            pattern = if (c.options.pattern in patterns) c.options.pattern else "rings",
+            edgeDetail = c.options.edgeDetail.coerceIn(0, 2),
+            fadeOut = clamp(c.options.fadeOut, 0f, 1f),
+            fadeStyle = if (c.options.fadeStyle in fadeStyles) c.options.fadeStyle else "edge",
+            fadeAngle = clamp(c.options.fadeAngle, 0f, 360f),
         ),
         hands = c.hands.copy(
             hour = sanitizeHand(c.hands.hour),

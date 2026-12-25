@@ -97,8 +97,18 @@ data class FaceOptions(
     val cornerRounding: Float = 0f,
     /** Soft shadow under the dots, 0 = none. Helps on busy or half-light wallpapers. */
     val shadow: Float = 0f,
-    /** Halftone analog: a clean round edge made of a ring of small dots. */
+    /** Old option, kept so older files still load. The dial is always round now. */
     val roundEdge: Boolean = true,
+    /** Halftone analog dot layout: "rings" (concentric), "sunflower", "grid" or "hex". */
+    val pattern: String = "rings",
+    /** Grid and hex patterns: fills the stepped rim with smaller dots. 0 = off, 1 = fine, 2 = finest. */
+    val edgeDetail: Int = 1,
+    /** Halftone analog: how much the dots fade out, 0 = not at all. */
+    val fadeOut: Float = 0f,
+    /** "edge" (toward the rim), "direction" (toward one side) or "spot" (away from an off-center spot). */
+    val fadeStyle: String = "edge",
+    /** Degrees, 0 = top, clockwise. Used by the direction and spot fades. */
+    val fadeAngle: Float = 0f,
     /** Halftone digital, faint dots behind the digits: "all", "fade" (toward the edges), "text" (around the digits) or "off". */
     val bgDots: String = "all",
 )

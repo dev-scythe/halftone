@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,9 +33,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +95,7 @@ private val ThemeSaver: Saver<Theme, String> = Saver(
 private val SHAPE_LABELS = listOf("Widget size", "Square", "Wide", "Tall")
 private val BACKDROP_LABELS = listOf("Dark", "Light", "Wallpaper")
 private val TAB_TITLES = listOf("Faces", "Style", "Container", "Behavior")
+private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Home, Icons.Filled.Settings)
 
 /**
  * The settings screen for one widget: a live preview that stays in view, four tabs
@@ -106,7 +114,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     var imageNonce by rememberSaveable { mutableIntStateOf(0) }
     var imageShift by rememberSaveable { mutableFloatStateOf(0.5f) }
 
-    val image = remember(imageNonce) { PreviewBackdrop.load(context) }
+    val image = remember(imageNonce) { PreviewBackdrop.load(context)?.let { trimSystemBars(it) } }
     val wallpaperLight = remember(image) {
         if (image != null) PreviewBackdrop.isLight(image) else RenderEnvFactory.detectLightWallpaper(context)
     }
@@ -160,23 +168,38 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 onPickImage = pickImage,
             )
 
-            TabRow(selectedTabIndex = tab) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 TAB_TITLES.forEachIndexed { index, title ->
-                    Tab(selected = tab == index, onClick = { tab = index }) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                title,
-                                maxLines = 1,
-                                softWrap = false,
-                                fontSize = 14.sp,
-                                color = if (tab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    val on = tab == index
+                    val bg by animateColorAsState(
+                        if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        label = "tabBackground",
+                    )
+                    val fg = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(bg)
+                            .clickable { tab = index },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(TAB_ICONS[index], contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+                        Text(
+                            title,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontSize = 13.sp,
+                            color = fg,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
                     }
                 }
             }
@@ -209,6 +232,15 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
 }
 
 // ---------------------------------------------------------------- preview
+
+/** Cuts the status bar and the dock off a phone-shaped screenshot so only the wallpaper area is left. */
+private fun trimSystemBars(src: Bitmap): Bitmap {
+    if (src.height < src.width * 1.5f) return src
+    val top = (src.height * 0.05f).toInt()
+    val bottom = (src.height * 0.10f).toInt()
+    val h = src.height - top - bottom
+    return if (h > 0) Bitmap.createBitmap(src, 0, top, src.width, h) else src
+}
 
 @Composable
 private fun PreviewPane(
@@ -264,14 +296,15 @@ private fun PreviewPane(
     }
 
     // Tall for big widgets, so the clock can be shown at its real size.
-    val previewHeight = (dh + 72).coerceIn(210, 300)
+    val previewHeight = (dh + 80).coerceIn(210, 340)
     val showPicture = backdrop == 2 && image != null
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .height(previewHeight.dp)
-            .clipToBounds()
+            .clip(RoundedCornerShape(24.dp))
             .then(backdropModifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -318,14 +351,23 @@ private fun PreviewPane(
                 .padding(top = 12.dp)
                 .size((dw * fit).dp, (dh * fit).dp),
         )
-        if (showPicture) {
+        var hintVisible by remember { mutableStateOf(true) }
+        LaunchedEffect(showPicture) {
+            if (showPicture) {
+                hintVisible = true
+                delay(2500)
+                hintVisible = false
+            }
+        }
+        AnimatedVisibility(
+            visible = showPicture && hintVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 50.dp),
+        ) {
             Text(
                 "Drag the picture to move it behind the clock",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 50.dp)
                     .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
@@ -358,29 +400,23 @@ private fun FacesTab(theme: Theme, light: Boolean, onChange: (Theme) -> Unit) {
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
     for (face in FaceRegistry.faces) {
-        Text(
-            face.label,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        Text(
-            if (face.kind == "analog") "Analog" else "Digital",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            for (variant in face.variants) {
-                val selected = theme.clock.face == face.id && theme.clock.variant == variant.id
-                val sample = ThemeEdits.withFace(theme, face, variant.id).copy(container = null)
-                val bitmap = remember(sample.clock, light) { renderer.render(sample, 320, 320, env) }
-                FaceThumb(label = variant.label, selected = selected, image = bitmap, light = light) {
-                    onChange(ThemeEdits.withFace(theme, face, variant.id))
+        SettingsCard(face.label, subtitle = if (face.kind == "analog") "Analog" else "Digital") {
+            for (pair in face.variants.chunked(2)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for (variant in pair) {
+                        val selected = theme.clock.face == face.id && theme.clock.variant == variant.id
+                        val sample = ThemeEdits.withFace(theme, face, variant.id).copy(container = null)
+                        val bitmap = remember(sample.clock, light) { renderer.render(sample, 320, 320, env) }
+                        Box(modifier = Modifier.weight(1f)) {
+                            FaceThumb(label = variant.label, selected = selected, image = bitmap, light = light) {
+                                onChange(ThemeEdits.withFace(theme, face, variant.id))
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Box(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -389,11 +425,15 @@ private fun FacesTab(theme: Theme, light: Boolean, onChange: (Theme) -> Unit) {
 
 @Composable
 private fun FaceThumb(label: String, selected: Boolean, image: Bitmap, light: Boolean, onClick: () -> Unit) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val borderColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        label = "thumbBorder",
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
-                .size(128.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(if (light) Color(0xFFE8E4DA) else Color(0xFF262626))
                 .border(if (selected) 3.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
@@ -589,12 +629,32 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if ("roundEdge" in caps) {
-                SwitchRow(
-                    title = "Smooth round edge",
-                    subtitle = "Finishes the dial with two rings of small dots, so its outline is a true circle.",
-                    checked = clock.options.roundEdge,
-                    onChecked = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(roundEdge = it)))) },
+            if ("pattern" in caps) {
+                Text("Dot pattern", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                ChipRow(
+                    options = listOf("rings" to "Rings", "sunflower" to "Sunflower", "grid" to "Square grid", "hex" to "Hex grid"),
+                    selected = clock.options.pattern,
+                    onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(pattern = it)))) },
+                )
+                Text(
+                    "The dial is always a true circle. Rings and Sunflower fit it exactly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if ("edgeDetail" in caps && clock.options.pattern in setOf("grid", "hex")) {
+                Text("Edge detail", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                SegmentedRow(
+                    options = listOf("0" to "Off", "1" to "Fine", "2" to "Finest"),
+                    selected = clock.options.edgeDetail.toString(),
+                    onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(edgeDetail = it.toInt())))) },
+                )
+                Text(
+                    "Fills the stepped rim with smaller dots, keeping the grid.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             if ("bgDots" in caps) {
@@ -610,6 +670,26 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            }
+        }
+    }
+
+    if ("fade" in caps) {
+        SettingsCard("Fade out", subtitle = "Makes the dots fade away. The hour markers stay solid.") {
+            LabeledSlider("Amount", clock.options.fadeOut, 0f..1f, "%.0f%%".format(clock.options.fadeOut * 100f), default = 0f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(fadeOut = it))))
+            }
+            if (clock.options.fadeOut > 0.01f) {
+                SegmentedRow(
+                    options = listOf("edge" to "Edge", "direction" to "Side", "spot" to "Spot"),
+                    selected = clock.options.fadeStyle,
+                    onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(fadeStyle = it)))) },
+                )
+                if (clock.options.fadeStyle != "edge") {
+                    LabeledSlider("Direction", clock.options.fadeAngle, 0f..360f, "%.0f°".format(clock.options.fadeAngle), default = 0f) {
+                        onChange(theme.copy(clock = clock.copy(options = clock.options.copy(fadeAngle = it))))
+                    }
+                }
             }
         }
     }
