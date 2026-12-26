@@ -58,6 +58,10 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         val color = clock.dotColor.toArgb(1f - 0.3f * opt.clarity)
         val painter = DotPainter(opt.dotShape)
 
+        // How steeply dots grow from the center: a stronger gradient means a smaller smallest dot and a sharper curve.
+        val gradientPower = 1.1f + 1.4f * opt.gradient
+        val smallest = 0.2f - 0.15f * opt.gradient
+
         /** How strongly the dot at (x, y) grows, 0..1, or -1 when the variant leaves this spot empty. */
         fun grow(x: Float, y: Float, d: Float): Float = when (variant) {
             "corner" -> {
@@ -66,11 +70,11 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             }
             "bottom" -> ((y - (cy - radius)) / (2f * radius)).coerceIn(0f, 1f).pow(1.2f)
             "ring" -> if (d < radius * 0.5f) -1f else ((d - radius * 0.5f) / (radius * 0.5f)).coerceIn(0f, 1f)
-            else -> (d / radius).pow(1.1f)
+            else -> (d / radius).pow(gradientPower)
         }
 
         /** Halftone size by position, blended toward one even size as clarity rises. */
-        fun dotRadius(g: Float): Float = min(maxDot * ((0.2f + 0.8f * g) * (1f - opt.clarity) + opt.clarity), dotLimit)
+        fun dotRadius(g: Float): Float = min(maxDot * ((smallest + (1f - smallest) * g) * (1f - opt.clarity) + opt.clarity), dotLimit)
 
         /** The full dot radius at (x, y); 0 where the variant leaves the spot empty. */
         fun fullRadius(x: Float, y: Float): Float {
@@ -179,17 +183,18 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         return t * t * (3f - 2f * t)
     }
 
-    /**
-     * The halftone layout: a hex lattice tilted by 15 degrees, keeping only the dots that lie wholly
-     * inside the circle. The voids this leaves along the rim are then filled, largest void first, with
-     * dots that are exactly as big as the void allows (never bigger than the dial's dot there). The
-     * middle of the dial is left alone, so the lattice stays clean. There is no extra rim ring.
-     *
-     * @param fullRadius the dot radius the dial would draw at a point (0 where the variant is empty)
-     */
     /** Plain distance; much cheaper than hypot, which matters in the fill loops. */
     private fun dist(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
 
+    /**
+     * The halftone layout: a hex lattice tilted by 15 degrees, keeping only the dots that lie wholly
+     * inside the circle. The voids this leaves along the rim are then filled, largest void first, with
+     * dots that are exactly as big as the void allows (never bigger than the dial's dot there), but only
+     * in the outermost dot-width and never smaller than about a quarter of a dot, so the rim stays
+     * calm. The middle of the dial is left alone, so the lattice stays clean. There is no extra rim ring.
+     *
+     * @param fullRadius the dot radius the dial would draw at a point (0 where the variant is empty)
+     */
     private fun halftone(
         pts: Points, cx: Float, cy: Float, radius: Float, spacing: Float,
         fullRadius: (Float, Float) -> Float,
@@ -225,7 +230,7 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         }
 
         // Candidate spots in the rim band, on a fine grid.
-        val band = spacing * 2.2f
+        val band = spacing * 1.1f
         val step = spacing * 0.2f
         val cxs = ArrayList<Float>()
         val cys = ArrayList<Float>()
@@ -257,7 +262,7 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         }
 
         val gap = spacing * 0.05f
-        val smallest = spacing * 0.08f
+        val tiniest = spacing * 0.28f
         var added = 0
         while (added < MAX_FILL) {
             var best = 0
@@ -266,7 +271,7 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
             val y = py[best]
             val full = fullRadius(x, y)
             val r = min(full, free[best] - gap)
-            if (full <= 0f || r < smallest) break
+            if (full <= 0f || r < tiniest) break
             pts.add(x, y, r / full)
             added++
             for (c in 0 until count) {
@@ -331,6 +336,6 @@ internal class HalftoneAnalogFace(private val variant: String) : FaceRenderer {
         const val GOLDEN_ANGLE = 137.50777f
         const val HEX_ROW = 0.8660254f
         const val HALFTONE_TILT = 15f
-        const val MAX_FILL = 400
+        const val MAX_FILL = 120
     }
 }

@@ -190,6 +190,13 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         canvas.drawCircle(px(g, r, headDeg), py(g, r, headDeg), g.width / 2f, fillPaint)
     }
 
+    private fun lineText(kind: String, env: RenderEnv, use24: Boolean, theme: Theme): String = when (kind) {
+        "weekday" -> env.weekdayText.ifBlank { env.dateText.substringBefore(' ') }
+        "date" -> env.shortDateText.ifBlank { env.dateText.substringAfter(' ', "") }
+        "ampm" -> if (use24 && theme.clock.ampm.onlyIn12Hour) "" else if (env.time.hour < 12) "AM" else "PM"
+        else -> ""
+    }
+
     private fun drawTime(canvas: Canvas, g: Geometry, theme: Theme, env: RenderEnv) {
         val clock = theme.clock
         textPaint.typeface = FontLibrary.typeface(clock.font, lightSans)
@@ -201,19 +208,39 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         } else {
             g.innerR - g.width
         }
-        val boxW = clearR * 2f * 0.78f
-        val box = RectF(0f, 0f, boxW, g.size * 0.22f)
-        fitter.fit("00:00", box)
 
-        val showDate = clock.showDate && env.dateText.isNotBlank()
+        // The two optional lines, one above and one under the time.
+        var above = if (clock.showDate) lineText(clock.lineAbove, env, use24, theme) else ""
+        var below = if (clock.showDate) lineText(clock.lineBelow, env, use24, theme) else ""
+        val ampmShown = clock.ampm.enabled && (!use24 || !clock.ampm.onlyIn12Hour)
+        val hasAmPmLine = clock.showDate && (clock.lineAbove == "ampm" || clock.lineBelow == "ampm")
+        if (ampmShown && !hasAmPmLine) {
+            val mark = if (env.time.hour < 12) "AM" else "PM"
+            if (below.isBlank()) below = mark else if (above.isBlank()) above = mark else below = "$below  $mark"
+        }
+        val top = above.isNotBlank()
+        val bottom = below.isNotBlank()
+        val lines = (if (top) 1 else 0) + (if (bottom) 1 else 0)
+
+        val boxW = clearR * 2f * 0.78f
+        val boxH = g.size * (if (lines == 2) 0.17f else if (lines == 1) 0.2f else 0.22f)
+        fitter.fit("00:00", RectF(0f, 0f, boxW, boxH))
         val textSize = textPaint.textSize
-        val timeY = if (showDate) g.cy - textSize * 0.14f else g.cy
+
+        val offset = textSize * 0.62f
+        val timeY = g.cy + offset * ((if (top) 1 else 0) - (if (bottom) 1 else 0)) / 2f
         fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
 
-        if (showDate) {
-            dateFitter.fit(env.dateText, RectF(0f, 0f, boxW * 0.8f, textSize * 0.3f))
-            dateFitter.drawCentered(canvas, env.dateText, g.cx, g.cy + textSize * 0.5f, clock.textColor.toArgb(0.7f))
+        val lineColor = clock.textColor.toArgb(0.75f)
+        fun drawLine(value: String, centerY: Float) {
+            val wanted = textSize * 0.3f
+            val dy = kotlin.math.abs(centerY - g.cy) + wanted * 0.4f
+            val chord = 2f * kotlin.math.sqrt(max(0f, clearR * clearR - dy * dy)) * 0.92f
+            dateFitter.fit(value, RectF(0f, 0f, min(chord, boxW), wanted))
+            dateFitter.drawCentered(canvas, value, g.cx, centerY, lineColor)
         }
+        if (top) drawLine(above, timeY - offset)
+        if (bottom) drawLine(below, timeY + offset)
     }
 
     private companion object {

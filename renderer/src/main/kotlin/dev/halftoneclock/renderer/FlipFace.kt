@@ -103,13 +103,14 @@ internal class FlipFace(private val variant: String) : FaceRenderer {
         val h = TimeFmt.hour(env.time, use24)
         val digits = intArrayOf(h / 10, h % 10, env.time.minute / 10, env.time.minute % 10)
         val color = theme.clock.textColor.toArgb()
+        val minuteColor = (theme.clock.minuteColor ?: theme.clock.textColor).toArgb()
         textPaint.typeface = FontLibrary.typeface(theme.clock.font, condensedBold)
 
         val box = RectF(0f, 0f, layout.cardWidth * 0.72f, layout.cardHeight * 0.62f)
         fitter.fit("0", box)
         for (i in 0 until 4) {
             val rect = layout.cards[i]
-            fitter.drawCentered(canvas, digits[i].toString(), rect.centerX(), rect.centerY(), color)
+            fitter.drawCentered(canvas, digits[i].toString(), rect.centerX(), rect.centerY(), if (i < 2) color else minuteColor)
 
             // The hinge line across the middle of the card.
             paint.style = Paint.Style.FILL

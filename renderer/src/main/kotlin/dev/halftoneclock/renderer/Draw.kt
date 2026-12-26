@@ -209,7 +209,11 @@ internal object TextMask {
         return RectF(grid.ox + w * fx0, grid.oy + h * fy0, grid.ox + w * fx1, grid.oy + h * fy1)
     }
 
-    fun build(grid: CellGrid, stacked: Boolean, hour: String, minute: String, typeface: Typeface): IntArray {
+    /**
+     * @param part 0 draws the whole time, 1 only the hours (and the colon), 2 only the minutes. The text
+     * is placed exactly where it is in the whole time, so the two parts can be coloured separately.
+     */
+    fun build(grid: CellGrid, stacked: Boolean, hour: String, minute: String, typeface: Typeface, part: Int = 0): IntArray {
         val mask = Bitmap.createBitmap(grid.cols, grid.rows, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(mask)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -224,12 +228,23 @@ internal object TextMask {
             val top = RectF(cols * 0.1f, rows * 0.06f, cols * 0.9f, rows * 0.47f)
             val bottom = RectF(cols * 0.1f, rows * 0.53f, cols * 0.9f, rows * 0.94f)
             fitter.fit("00", top)
-            fitter.drawCentered(canvas, hour, top.centerX(), top.centerY(), white)
-            fitter.drawCentered(canvas, minute, bottom.centerX(), bottom.centerY(), white)
+            if (part != 2) fitter.drawCentered(canvas, hour, top.centerX(), top.centerY(), white)
+            if (part != 1) fitter.drawCentered(canvas, minute, bottom.centerX(), bottom.centerY(), white)
         } else {
             val box = RectF(cols * 0.04f, rows * 0.2f, cols * 0.96f, rows * 0.8f)
             fitter.fit("00:00", box)
-            fitter.drawCentered(canvas, "$hour:$minute", box.centerX(), box.centerY(), white)
+            if (part == 0) {
+                fitter.drawCentered(canvas, "$hour:$minute", box.centerX(), box.centerY(), white)
+            } else {
+                // Draw the pieces where they sit in the whole text.
+                val left = box.centerX() - paint.measureText("$hour:$minute") / 2f
+                val hourWidth = paint.measureText("$hour:")
+                if (part == 1) {
+                    fitter.drawCentered(canvas, "$hour:", left + hourWidth / 2f, box.centerY(), white)
+                } else {
+                    fitter.drawCentered(canvas, minute, left + hourWidth + paint.measureText(minute) / 2f, box.centerY(), white)
+                }
+            }
         }
         val pixels = IntArray(grid.cols * grid.rows)
         mask.getPixels(pixels, 0, grid.cols, 0, 0, grid.cols, grid.rows)

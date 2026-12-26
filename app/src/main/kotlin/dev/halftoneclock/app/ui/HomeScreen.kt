@@ -2,6 +2,10 @@ package dev.halftoneclock.app.ui
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
+import dev.halftoneclock.app.ConfigureActivity
+import dev.halftoneclock.app.ThemeStore
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -121,6 +125,8 @@ fun HomeScreen() {
                     modifier = Modifier.padding(top = 20.dp),
                 )
             }
+            YourWidgets(tick)
+
             Text(
                 "Tap a clock on your home screen any time to change how it looks.",
                 style = MaterialTheme.typography.bodySmall,
@@ -178,4 +184,83 @@ fun HomeScreen() {
         }
     }
     if (showLicenses) FontLicensesDialog { showLicenses = false }
+}
+
+
+/** The widgets that are on the home screen now: a live preview, its size and a way to open its settings. */
+@Composable
+private fun YourWidgets(tick: Long) {
+    val context = LocalContext.current
+    val manager = remember { AppWidgetManager.getInstance(context) }
+    val renderer = remember { ClockRenderer() }
+    val ids = remember(tick) {
+        manager.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java)).toList()
+    }
+    if (ids.isEmpty()) return
+    val config = context.resources.configuration
+    val screenArea = (config.screenWidthDp.coerceAtLeast(1) * config.screenHeightDp.coerceAtLeast(1)).toFloat()
+
+    Text(
+        "Your widgets",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 24.dp).fillMaxWidth(),
+    )
+    for (id in ids) {
+        val (w, h) = remember(id, tick) { ClockWidgetProvider.widgetSizeDp(context, manager, id) }
+        val scale = 2f
+        val theme = remember(id, tick) { ThemeStore.load(context, id) }
+        val env = remember(id, tick) { RenderEnvFactory.create(context, false, scale) }
+        val pxW = (w * scale).toInt().coerceIn(1, 1400)
+        val pxH = (h * scale).toInt().coerceIn(1, 1400)
+        val bitmap = remember(id, tick) { renderer.render(theme, pxW, pxH, env) }
+        val report = remember(id, tick) { renderer.report(theme, pxW, pxH, env) }
+        val share = (w * h / screenArea * 100f).toInt().coerceIn(1, 100)
+        val smallest = report.smallestTextDp
+        val warning = report.hiddenElements.isNotEmpty() || report.ampmHidden || (smallest != null && smallest < 9f)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF262626))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Widget preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(w.toFloat() / h.toFloat()),
+                    )
+                }
+                Text(
+                    "About $w × $h dp, around $share% of the screen",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                if (warning) {
+                    Text(
+                        "Something is hidden or very small at this size.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(
+                            Intent(context, ConfigureActivity::class.java)
+                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
+                        )
+                    },
+                    modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
+                ) { Text("Edit this widget") }
+            }
+        }
+    }
 }

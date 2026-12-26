@@ -119,6 +119,10 @@ data class FaceOptions(
     val ghost: Float = 0.15f,
     /** Segment display: size of the minutes relative to the hours, 1 = same size. */
     val minuteScale: Float = 1f,
+    /** Halftone analog: how steeply dot sizes grow from the center to the rim, 0 = gentle, 1 = very steep. */
+    val gradient: Float = 0.6f,
+    /** Segment display: the colon between hours and minutes: "auto" (hidden when the sizes differ), "always" or "never". */
+    val colonMode: String = "auto",
     /** Halftone digital, faint dots behind the digits: "all", "fade" (toward the edges), "text" (around the digits) or "off". */
     val bgDots: String = "all",
 )
@@ -162,8 +166,14 @@ data class Clock(
     val timeFormat: String = "system",
     /** Shows 09 instead of 9 in 12 hour mode (digital faces). */
     val leadingZero: Boolean = false,
-    /** Shows the weekday and date under the time (ring face). */
+    /** Shows the two small lines above and below the time (ring face). */
     val showDate: Boolean = false,
+    /** Ring face: what the line above the time shows: "none", "weekday", "date" or "ampm". */
+    val lineAbove: String = "weekday",
+    /** Ring face: what the line below the time shows: "none", "weekday", "date" or "ampm". */
+    val lineBelow: String = "date",
+    /** Color of the minutes on the digital faces; null uses the same color as the hours. */
+    val minuteColor: ColorSpec? = null,
     /** Swaps light ink for dark ink on a light wallpaper (only when there is no container). */
     val autoContrast: Boolean = true,
     /** Uses the Material You colors of the wallpaper on Android 12 and later. */
@@ -191,8 +201,8 @@ data class Behavior(
 @Serializable
 data class AmPm(
     val enabled: Boolean = false,
-    /** "top", "middle" or "bottom": where it sits beside the digits. */
-    val position: String = "top",
+    /** "top-left", "top-right", "bottom-left", "bottom-right" or "beside" (next to the digits). */
+    val position: String = "top-right",
     /** "default" or a bundled font id. */
     val font: String = "default",
     /** Text height as a fraction of the clock's shorter side. */

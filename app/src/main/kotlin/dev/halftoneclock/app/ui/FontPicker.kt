@@ -69,7 +69,7 @@ fun FontCard(clock: Clock, face: FaceInfo, onPick: (String) -> Unit) {
 /** One font choice as a row (current font and a Change button) that opens the font sheet. Used inside cards. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FontField(fontId: String, onPick: (String) -> Unit, note: String? = null) {
+fun FontField(fontId: String, onPick: (String) -> Unit, note: String? = null, licensesLink: Boolean = true) {
     var open by rememberSaveable { mutableStateOf(false) }
     var original by rememberSaveable { mutableStateOf(fontId) }
     var showLicenses by remember { mutableStateOf(false) }
@@ -108,7 +108,7 @@ fun FontField(fontId: String, onPick: (String) -> Unit, note: String? = null) {
             modifier = Modifier.padding(top = 4.dp),
         )
     }
-    TextButton(onClick = { showLicenses = true }) { Text("Font licenses") }
+    if (licensesLink) TextButton(onClick = { showLicenses = true }) { Text("Font licenses") }
 
     if (open) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

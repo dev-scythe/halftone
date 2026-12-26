@@ -144,7 +144,7 @@ object FaceRegistry {
                 VariantInfo("segments", "Segments"),
                 VariantInfo("dots", "Dots"),
             ),
-            capabilities = setOf("ringWidth", "leadingZero", "date", "font"),
+            capabilities = setOf("ringWidth", "leadingZero", "date", "font", "ampm", "ringLines"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Minute ring", "The outer ring that shows minutes"),
                 ColorRoleInfo("accent", "Hour ring", "The inner ring that shows hours"),

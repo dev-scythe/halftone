@@ -123,15 +123,37 @@ internal class HalftoneDigitalFace(private val variant: String) : FaceRenderer {
 
         val rounding = if (opt.dotShape == "square") opt.cornerRounding else 0f
         fun lit(i: Int, j: Int) = i in 0 until cols && j in 0 until rows && radii[j * cols + i] > 0f
+        val minuteInk = theme.clock.minuteColor
+        val minutePixels = if (minuteInk != null) {
+            TextMask.build(
+                g,
+                TextMask.stacked(variant, area),
+                hour,
+                minute,
+                FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif-black", Typeface.NORMAL)),
+                part = 2,
+            )
+        } else {
+            null
+        }
         val batch = DotBatch(cols * rows)
+        val minuteBatch = DotBatch(if (minutePixels != null) cols * rows else 1)
         for (j in 0 until rows) {
             for (i in 0 until cols) {
                 val r = radii[j * cols + i]
                 if (r <= 0f) continue
                 val mask = if (rounding > 0f) DotPainter.cornerMask(lit(i, j - 1), lit(i, j + 1), lit(i - 1, j), lit(i + 1, j)) else 0
-                batch.add(g.x(i), g.y(j), r, mask)
+                if (minutePixels != null && minutePixels[j * cols + i] >= 128) {
+                    minuteBatch.add(g.x(i), g.y(j), r, mask)
+                } else {
+                    batch.add(g.x(i), g.y(j), r, mask)
+                }
             }
         }
-        batch.draw(canvas, painter, color, rounding, opt.shadow, theme.clock.hands.halo.toArgb(), g.cell * 0.3f)
+        val haloRgb = theme.clock.hands.halo.toArgb()
+        batch.draw(canvas, painter, color, rounding, opt.shadow, haloRgb, g.cell * 0.3f)
+        if (minutePixels != null && minuteInk != null) {
+            minuteBatch.draw(canvas, painter, minuteInk.toArgb(), rounding, opt.shadow, haloRgb, g.cell * 0.3f)
+        }
     }
 }

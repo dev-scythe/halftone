@@ -208,6 +208,11 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 }
             }
 
+            val reporter = remember { ClockRenderer() }
+            val (rw, rh) = previewDp(shapeIndex, widgetDp)
+            val report = remember(theme, rw, rh, light) {
+                reporter.report(theme, rw * 2, rh * 2, RenderEnvFactory.create(context, light, 2f))
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -216,10 +221,11 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
             ) {
+                SizeNote(report)
                 when (tab) {
                     0 -> FacesTab(theme, light) { theme = it }
                     1 -> StyleTab(theme) { theme = it }
-                    2 -> ExtrasTab(theme) { theme = it }
+                    2 -> ExtrasTab(theme, report.hiddenElements) { theme = it }
                     3 -> ContainerTab(theme) { theme = it }
                     else -> BehaviorTab(
                         theme = theme,
@@ -237,6 +243,38 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
 }
 
 // ---------------------------------------------------------------- preview
+
+/** The size in dp the preview is drawn at for the chosen shape. */
+private fun previewDp(shapeIndex: Int, widgetDp: Pair<Int, Int>): Pair<Int, Int> = when (shapeIndex) {
+    1 -> 160 to 160
+    2 -> 320 to 160
+    3 -> 160 to 320
+    else -> widgetDp.first.coerceAtLeast(40) to widgetDp.second.coerceAtLeast(40)
+}
+
+/** A note under the preview when something is hidden at this size or the text is very small. */
+@Composable
+private fun SizeNote(report: ClockRenderer.Report) {
+    val smallest = report.smallestTextDp
+    val tiny = smallest != null && smallest < 9f
+    if (report.hiddenElements.isEmpty() && !report.ampmHidden && !tiny) return
+    val parts = ArrayList<String>()
+    if (report.hiddenElements.isNotEmpty()) parts += "${report.hiddenElements.size} extra(s) are hidden because the widget is too small for them"
+    if (report.ampmHidden) parts += "AM / PM has no room"
+    if (tiny) parts += "the smallest text is only about ${smallest!!.toInt()} dp tall and will be hard to read"
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) {
+        Text(
+            parts.joinToString("; ").replaceFirstChar { it.uppercase() } + ". Try a bigger widget, a larger size, or fewer extras.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+}
 
 /** Cuts the status bar and the dock off a phone-shaped screenshot so only the wallpaper area is left. */
 private fun trimSystemBars(src: Bitmap): Bitmap {
@@ -275,12 +313,7 @@ private fun PreviewPane(
     }
 
     // The preview is drawn at the real size in dp, so dot counts match what the widget will show.
-    val (dw, dh) = when (shapeIndex) {
-        1 -> 160 to 160
-        2 -> 320 to 160
-        3 -> 160 to 320
-        else -> widgetDp.first.coerceAtLeast(40) to widgetDp.second.coerceAtLeast(40)
-    }
+    val (dw, dh) = previewDp(shapeIndex, widgetDp)
     val scale = min(2f, 1400f / max(dw, dh))
     val bitmap = remember(theme, dw, dh, light, tick) {
         renderer.render(
@@ -301,7 +334,7 @@ private fun PreviewPane(
     }
 
     // Tall for big widgets, so the clock can be shown at its real size.
-    val previewHeight = (dh + 80).coerceIn(210, 340)
+    val previewHeight = (dh + 88).coerceIn(218, 348)
     val showPicture = backdrop == 2 && image != null
 
     BoxWithConstraints(
@@ -345,7 +378,7 @@ private fun PreviewPane(
 
         // The clock at its real size, only shrunk when it would not fit.
         val availW = maxWidth - 24.dp
-        val availH = (previewHeight - 60).dp
+        val availH = (previewHeight - 68).dp
         val fit = min(1f, min(availW.value / dw, availH.value / dh))
         Image(
             bitmap = bitmap.asImageBitmap(),
@@ -625,28 +658,74 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                 options = listOf("equal" to "Equal", "bigHours" to "Big hours", "bigMinutes" to "Big minutes"),
                 selected = mode,
                 onSelect = {
-                    val v = when (it) { "bigHours" -> 0.7f; "bigMinutes" -> 1.3f; else -> 1f }
+                    val v = when (it) { "bigHours" -> 0.6f; "bigMinutes" -> 1.4f; else -> 1f }
                     onChange(theme.copy(clock = clock.copy(options = clock.options.copy(minuteScale = v))))
                 },
             )
-            LabeledSlider("Minutes compared to hours", scale, 0.5f..1.5f, "%.0f%%".format(scale * 100f), default = 1f) {
+            LabeledSlider("Minutes compared to hours", scale, 0.4f..1.6f, "%.0f%%".format(scale * 100f), default = 1f) {
                 onChange(theme.copy(clock = clock.copy(options = clock.options.copy(minuteScale = it))))
+            }
+            Text("Colon between the numbers", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            SegmentedRow(
+                options = listOf("auto" to "Automatic", "always" to "Always", "never" to "Never"),
+                selected = clock.options.colonMode,
+                onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(colonMode = it)))) },
+            )
+            Text(
+                "Automatic hides the colon when hours and minutes have different sizes, because the size already tells them apart.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+
+    if (face.id in MINUTE_COLOR_FACES) {
+        SettingsCard("Minute color", subtitle = "Give the minutes their own color.") {
+            val own = clock.minuteColor
+            SwitchRow(
+                title = "Same color as the hours",
+                checked = own == null,
+                onChecked = {
+                    val base = if (face.id == "flip") clock.textColor else clock.dotColor
+                    onChange(theme.copy(clock = clock.copy(minuteColor = if (it) null else base.copy(hex = clock.accent.hex))))
+                },
+            )
+            if (own != null) {
+                ColorRowSheet(
+                    label = "Minute color",
+                    hint = "The color of the minute digits",
+                    color = own,
+                    showAlpha = true,
+                    onChange = { onChange(theme.copy(clock = clock.copy(minuteColor = it))) },
+                )
             }
         }
     }
 
     if ("ampm" in caps) {
-        SettingsCard("AM / PM", subtitle = "A small AM or PM marker beside the digits.") {
+        SettingsCard("AM / PM", subtitle = if ("ringLines" in caps) "A small AM or PM inside the rings, with the lines below." else "A small AM or PM next to the digits.") {
             val ampm = clock.ampm
             fun edit(a: dev.halftoneclock.settings.AmPm) = onChange(theme.copy(clock = clock.copy(ampm = a)))
             SwitchRow(title = "Show AM / PM", checked = ampm.enabled, onChecked = { edit(ampm.copy(enabled = it)) })
             if (ampm.enabled) {
-                Text("Position", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
-                SegmentedRow(
-                    options = listOf("top" to "Top", "middle" to "Middle", "bottom" to "Bottom"),
+                if ("ringLines" !in caps) Text("Position", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                if ("ringLines" !in caps) ChipRow(
+                    options = listOf(
+                        "top-left" to "Top left", "top-right" to "Top right",
+                        "bottom-left" to "Bottom left", "bottom-right" to "Bottom right",
+                        "beside" to "Beside the time",
+                    ),
                     selected = ampm.position,
                     onSelect = { edit(ampm.copy(position = it)) },
                 )
+                if ("ringLines" !in caps) Text(
+                    "It sits in the free space around the digits, so the time keeps its size. If there is no room it shrinks a little, or is left out.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                if ("ringLines" !in caps) {
                 LabeledSlider("Size", ampm.size, 0.03f..0.2f, "%.0f%%".format(ampm.size * 100f), default = 0.08f) {
                     edit(ampm.copy(size = it))
                 }
@@ -666,6 +745,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                         showAlpha = true,
                         onChange = { edit(ampm.copy(color = it)) },
                     )
+                }
                 }
                 SwitchRow(
                     title = "Only in 12 hour mode",
@@ -718,6 +798,16 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                 LabeledSlider("Clarity (halftone to plain)", clock.options.clarity, 0f..1f, "%.0f%%".format(clock.options.clarity * 100f), default = 0.6f) {
                     onChange(theme.copy(clock = clock.copy(options = clock.options.copy(clarity = it))))
                 }
+            }
+            if ("pattern" in caps && clock.options.pattern == "halftone") {
+                LabeledSlider("Gradient strength", clock.options.gradient, 0f..1f, "%.0f%%".format(clock.options.gradient * 100f), default = 0.6f) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(gradient = it))))
+                }
+                Text(
+                    "How fast the dots shrink from the center to the edge. Higher is more dramatic.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             val squareDots = if (face.id == "dot-matrix") clock.variant == "square" else clock.options.dotShape == "square"
             if ("cornerRounding" in caps && squareDots) {
@@ -873,10 +963,25 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
             if ("date" in caps) {
                 SwitchRow(
                     title = "Show the date",
-                    subtitle = "Weekday and date under the time.",
+                    subtitle = if ("ringLines" in caps) "Two small lines inside the rings." else "Weekday and date under the time.",
                     checked = clock.showDate,
                     onChecked = { onChange(theme.copy(clock = clock.copy(showDate = it))) },
                 )
+                if ("ringLines" in caps && clock.showDate) {
+                    val lineOptions = listOf("none" to "Nothing", "weekday" to "Weekday", "date" to "Date", "ampm" to "AM / PM")
+                    Text("Line above the time", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+                    ChipRow(
+                        options = lineOptions,
+                        selected = clock.lineAbove,
+                        onSelect = { onChange(theme.copy(clock = clock.copy(lineAbove = it))) },
+                    )
+                    Text("Line under the time", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+                    ChipRow(
+                        options = lineOptions,
+                        selected = clock.lineBelow,
+                        onSelect = { onChange(theme.copy(clock = clock.copy(lineBelow = it))) },
+                    )
+                }
             }
         }
     }
@@ -1039,3 +1144,6 @@ private fun BehaviorTab(
         }
     }
 }
+
+/** Faces whose minute digits can have a color of their own. */
+private val MINUTE_COLOR_FACES = setOf("segment", "dot-matrix", "halftone-digital", "flip")

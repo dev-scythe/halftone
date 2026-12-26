@@ -217,7 +217,7 @@ class ThemeCodecTest {
         assertEquals(12, theme.elements[2].label.length)
         assertEquals("left", theme.elements[3].slot)
         assertEquals(true, theme.clock.ampm.enabled)
-        assertEquals("top", theme.clock.ampm.position)
+        assertEquals("top-right", theme.clock.ampm.position)
         assertEquals(0.03f, theme.clock.ampm.size)
     }
 
@@ -241,5 +241,36 @@ class ThemeCodecTest {
         val theme = Theme(elements = listOf(Element(type = "weekday", slot = "above", caps = true, format = "long")))
         val back = ThemeCodec.decode(ThemeCodec.encode(theme))
         assertEquals(theme.elements, back.elements)
+    }
+
+    @Test
+    fun oldAmPmPositionsMapToCorners() {
+        fun pos(old: String) = ThemeCodec.decode("""{"clock":{"ampm":{"position":"$old"}}}""").clock.ampm.position
+        assertEquals("top-right", pos("top"))
+        assertEquals("bottom-right", pos("bottom"))
+        assertEquals("beside", pos("middle"))
+        assertEquals("bottom-left", pos("bottom-left"))
+        assertEquals("top-right", pos("nonsense"))
+    }
+
+    @Test
+    fun ampmElementsAreDropped() {
+        val theme = ThemeCodec.decode("""{"elements":[{"type":"ampm"},{"type":"date"}]}""")
+        assertEquals(1, theme.elements.size)
+        assertEquals("date", theme.elements[0].type)
+    }
+
+    @Test
+    fun newFourPointTwoOptionsAreSanitized() {
+        val c = ThemeCodec.decode(
+            """{"clock":{"lineAbove":"zzz","lineBelow":"ampm","minuteColor":{"hex":"#FF0000"},
+                "options":{"gradient":9,"colonMode":"sometimes"}}}""",
+        ).clock
+        assertEquals(1f, c.options.gradient)
+        assertEquals("auto", c.options.colonMode)
+        assertEquals("weekday", c.lineAbove)
+        assertEquals("ampm", c.lineBelow)
+        assertTrue(c.minuteColor != null)
+        assertNull(ThemeCodec.decode("{}").clock.minuteColor)
     }
 }

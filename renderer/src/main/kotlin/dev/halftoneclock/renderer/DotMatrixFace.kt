@@ -132,15 +132,36 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
             val cols = g.cols
             val rows = g.rows
             fun lit(i: Int, j: Int) = i in 0 until cols && j in 0 until rows && pixels[j * cols + i] >= 128
+            val minuteInk = theme.clock.minuteColor
+            val minutePixels = if (minuteInk != null) {
+                TextMask.build(
+                    g,
+                    TextMask.stacked("auto", area),
+                    TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
+                    TimeFmt.minuteText(env.time),
+                    FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif", Typeface.BOLD)),
+                    part = 2,
+                )
+            } else {
+                null
+            }
             val batch = DotBatch(cols * rows)
+            val minuteBatch = DotBatch(if (minutePixels != null) cols * rows else 1)
             for (j in 0 until rows) {
                 for (i in 0 until cols) {
                     if (!lit(i, j)) continue
                     val mask = if (rounding > 0f) DotPainter.cornerMask(lit(i, j - 1), lit(i, j + 1), lit(i - 1, j), lit(i + 1, j)) else 0
-                    batch.add(g.x(i), g.y(j), r, mask)
+                    if (minutePixels != null && minutePixels[j * cols + i] >= 128) {
+                        minuteBatch.add(g.x(i), g.y(j), r, mask)
+                    } else {
+                        batch.add(g.x(i), g.y(j), r, mask)
+                    }
                 }
             }
             batch.draw(canvas, painter, on, rounding, opt.shadow, haloRgb, g.cell * 0.3f)
+            if (minutePixels != null && minuteInk != null) {
+                minuteBatch.draw(canvas, painter, minuteInk.toArgb(), rounding, opt.shadow, haloRgb, g.cell * 0.3f)
+            }
             return
         }
 
@@ -148,6 +169,7 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
         val g = grid(area, layout)
         val r = radius(g, theme)
         val batch = DotBatch(4 * 35 + 4)
+        val minuteBatch = DotBatch(2 * 35 + 2)
 
         val digits = TimeFmt.digits(env.time, use24, theme.clock.leadingZero)
         for (i in digits.indices) {
@@ -160,11 +182,13 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
                 for (col in 0 until 5) {
                     if (!lit(col, row)) continue
                     val mask = if (rounding > 0f) DotPainter.cornerMask(lit(col, row - 1), lit(col, row + 1), lit(col - 1, row), lit(col + 1, row)) else 0
-                    batch.add(g.x(ox + col), g.y(oy + row), r, mask)
+                    (if (i >= 2) minuteBatch else batch).add(g.x(ox + col), g.y(oy + row), r, mask)
                 }
             }
         }
         batch.draw(canvas, painter, on, rounding, opt.shadow, haloRgb, g.unit * 0.3f)
+        val minuteInk = (theme.clock.minuteColor ?: theme.clock.dotColor).toArgb()
+        minuteBatch.draw(canvas, painter, minuteInk, rounding, opt.shadow, haloRgb, g.unit * 0.3f)
 
         if (layout.colonCol >= 0) {
             val accent = theme.clock.accent.toArgb()

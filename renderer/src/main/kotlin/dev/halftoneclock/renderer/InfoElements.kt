@@ -34,7 +34,7 @@ internal object InfoElements {
         var scale = 1f
     }
 
-    class Layout(val clockArea: RectF, val items: List<Item>)
+    class Layout(val clockArea: RectF, val items: List<Item>, val hidden: List<Element> = emptyList())
 
     private const val MIN_CLOCK_SHARE = 0.6f
     private val defaultFace: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -131,9 +131,11 @@ internal object InfoElements {
             val use = if (level == 0) items else items.filter { it.element.slot == "above" || it.element.slot == "below" }
             if (use.isEmpty()) continue
             val attempt = place(use, area, base)
-            if (min(attempt.clockArea.width(), attempt.clockArea.height()) >= MIN_CLOCK_SHARE * base) return attempt
+            if (min(attempt.clockArea.width(), attempt.clockArea.height()) >= MIN_CLOCK_SHARE * base) {
+                return Layout(attempt.clockArea, attempt.items, items.filter { it !in use }.map { it.element })
+            }
         }
-        return Layout(area, emptyList())
+        return Layout(area, emptyList(), items.map { it.element })
     }
 
     private fun place(items: List<Item>, area: RectF, base: Float): Layout {
@@ -289,10 +291,11 @@ internal object InfoElements {
     // ------------------------------------------------------------ AM/PM next to the digits
 
     /**
-     * The small AM or PM marker: [faceArea] is what is left for the face once room for the marker is
-     * reserved at the right, and [draw] paints the marker in the face's own style.
+     * The small AM or PM marker. [faceArea] is the area the face should draw in: normally the whole
+     * clock area, shrunk by a few percent on one side only when the digits leave no free margin for
+     * the marker. [draw] paints the marker in the face's own style.
      */
-    class Badge(val faceArea: RectF, val draw: (Canvas) -> Unit)
+    class Badge(val faceArea: RectF, val textH: Float, val draw: (Canvas) -> Unit)
 
     private val glyphA = listOf("01110", "10001", "10001", "11111", "10001", "10001", "10001")
     private val glyphP = listOf("11110", "10001", "10001", "11110", "10000", "10000", "10000")
@@ -303,48 +306,84 @@ internal object InfoElements {
         if (!ampm.enabled || !supported) return null
         val use24 = TimeFmt.use24(theme, env)
         if (use24 && ampm.onlyIn12Hour) return null
+        if (face.textBounds(area, theme, env) == null) return null
         val text = if (env.time.hour < 12) "AM" else "PM"
         val base = min(area.width(), area.height())
         val markStyle = face.ampmStyle
-        val textH = ampm.size * base
+        val position = ampm.position
+        val gap = base * 0.03f
 
-        // Size of the marker, by style.
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = if (markStyle == "flip") {
                 FontLibrary.typeface(ampm.font, Typeface.create("sans-serif-condensed", Typeface.BOLD))
             } else {
                 FontLibrary.typeface(ampm.font, defaultFace)
             }
-            textSize = textH
             textAlign = Paint.Align.CENTER
         }
-        val widestText = max(paint.measureText("AM"), paint.measureText("PM"))
-        val cell = textH * 1.6f / 7f
-        val markWidth: Float
-        val markHeight: Float
-        when (markStyle) {
-            "dots" -> { markWidth = 11f * cell; markHeight = 7f * cell }
-            "flip" -> { markWidth = widestText + textH * 0.7f; markHeight = textH * 1.9f }
-            else -> { markWidth = widestText; markHeight = textH }
-        }
-        val reserve = markWidth + base * 0.04f
-        if (reserve > area.width() * 0.4f) return null
-        val faceArea = RectF(area.left, area.top, area.right - reserve, area.bottom)
 
-        // Where the digits are: asked from the face, or estimated.
-        val known = face.textBounds(faceArea, theme, env)
-        val digits = known ?: run {
-            val h = min(faceArea.height() * 0.8f, faceArea.width() * 0.42f)
-            RectF(faceArea.left, faceArea.centerY() - h / 2f, faceArea.right, faceArea.centerY() + h / 2f)
+        // The marker at scale [s]: its text height, width and height.
+        class Size(val textH: Float, val w: Float, val h: Float, val cell: Float)
+        fun sizeAt(s: Float): Size {
+            val textH = ampm.size * base * s
+            paint.textSize = textH
+            val widest = max(paint.measureText("AM"), paint.measureText("PM"))
+            val cell = textH * 1.6f / 7f
+            return when (markStyle) {
+                "dots" -> Size(textH, 11f * cell, 7f * cell, cell)
+                "flip" -> Size(textH, widest + textH * 0.7f, textH * 1.9f, cell)
+                else -> Size(textH, widest, textH, cell)
+            }
         }
-        val cy = when (ampm.position) {
-            "bottom" -> digits.bottom - markHeight / 2f
-            "middle" -> digits.centerY()
-            else -> digits.top + markHeight / 2f
+
+        // The marker's center for the digits [d], or null when it would leave [within].
+        fun place(d: RectF, size: Size, within: RectF): Pair<Float, Float>? {
+            val cx: Float
+            val cy: Float
+            when (position) {
+                "top-left" -> { cx = d.left + size.w / 2f; cy = d.top - gap - size.h / 2f }
+                "bottom-left" -> { cx = d.left + size.w / 2f; cy = d.bottom + gap + size.h / 2f }
+                "bottom-right" -> { cx = d.right - size.w / 2f; cy = d.bottom + gap + size.h / 2f }
+                "beside" -> { cx = d.right + gap + size.w / 2f; cy = d.centerY() }
+                else -> { cx = d.right - size.w / 2f; cy = d.top - gap - size.h / 2f }
+            }
+            val fits = cx - size.w / 2f >= within.left - 0.5f && cx + size.w / 2f <= within.right + 0.5f &&
+                cy - size.h / 2f >= within.top - 0.5f && cy + size.h / 2f <= within.bottom + 0.5f
+            return if (fits) cx to cy else null
         }
-        val stripCx = area.right - reserve + base * 0.02f + markWidth / 2f
-        // Next to the digits when the face says where they end, otherwise in the reserved strip.
-        val cx = if (known != null) min(stripCx, known.right + base * 0.03f + markWidth / 2f) else stripCx
+
+        // Full size first; if the digits leave no margin, give up a few percent of the face on that
+        // side only. Then try a smaller marker. Never draw over the digits.
+        val isSide = position == "beside"
+        val cap = if (isSide) 0.10f * area.width() else 0.06f * area.height()
+        var found: Triple<RectF, Size, Pair<Float, Float>>? = null
+        for (s in floatArrayOf(1f, 0.85f, 0.7f)) {
+            val size = sizeAt(s)
+            for (step in 0..4) {
+                val d = cap * step / 4f
+                val shrunk = RectF(area)
+                when (position) {
+                    "top-left", "top-right" -> shrunk.top += d
+                    "bottom-left", "bottom-right" -> shrunk.bottom -= d
+                    else -> shrunk.right -= d
+                }
+                val digits = face.textBounds(shrunk, theme, env) ?: continue
+                val center = place(digits, size, area)
+                if (center != null) {
+                    found = Triple(shrunk, size, center)
+                    break
+                }
+            }
+            if (found != null) break
+        }
+        val (faceArea, size, center) = found ?: return null
+        val markWidth = size.w
+        val markHeight = size.h
+        val cell = size.cell
+        val textH = size.textH
+        paint.textSize = textH
+        val cx = center.first
+        val cy = center.second
 
         val halo = theme.clock.hands.halo.toArgb()
         val drawDots: (Canvas) -> Unit = { canvas ->
@@ -405,7 +444,7 @@ internal object InfoElements {
             "flip" -> drawFlip
             else -> drawText
         }
-        return Badge(faceArea, draw)
+        return Badge(faceArea, textH, draw)
     }
 
     fun drawBadge(canvas: Canvas, badge: Badge) = badge.draw(canvas)

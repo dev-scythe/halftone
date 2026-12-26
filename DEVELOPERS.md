@@ -179,3 +179,14 @@ Check on a real phone, ideally two different brands:
 - The APK is larger than in milestone 0 because of Jetpack Compose (a few MB after shrinking).
 - `applicationId` is a working id. Change it before the first public build.
 - `USE_EXACT_ALARM` is fine for sideloading. Google Play restricts it to alarm and calendar apps, so a future Play build needs another approach.
+
+
+## Milestone 4.2 (halftone rim, AM/PM placement, Rings lines, widget list)
+
+- Halftone dial: rim fill limited to the outer 1.1 spacing band, min fill radius 0.28 spacing; new `gradient` option (Gradient strength slider).
+- Segment face: `colonMode` (auto/always/never), wider digit gap. `clock.minuteColor` works on segment, dot matrix, halftone digital and flip faces (null = same as hours).
+- AM/PM: five positions (`top-left`, `top-right`, `bottom-left`, `bottom-right`, `beside`). `InfoElements.badge` reserves no strip; it uses the face's `textBounds`, shrinks the face area by at most 6% (10% for `beside`) on one side, then tries a marker at 85% and 70%, otherwise it is left out. Old `top`, `bottom`, `middle` map to `top-right`, `bottom-right`, `beside`; see `ThemeCodec.ampmPosition`. The AM/PM Extras element type is dropped on load.
+- Rings face (`ringLines` capability): `lineAbove` and `lineBelow` (none/weekday/date/ampm) inside the ring; AM/PM goes into a free line. `RenderEnv` gained `weekdayText` and `shortDateText`.
+- `ClockRenderer.report(...)` returns hidden extras, whether AM/PM was left out, and the smallest text height in dp. The editor shows it as a note and "Hidden at this size" badges; the start screen has a "Your widgets" list with previews and an Edit button.
+
+Gate checklist: build passes; check Square/Wide/Tall for AM/PM on dot matrix, halftone digital, flip, segment and Rings; check the segment colon and minute colors; open "Your widgets" with at least two widgets.

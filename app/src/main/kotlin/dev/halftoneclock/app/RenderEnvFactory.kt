@@ -36,6 +36,13 @@ object RenderEnvFactory {
         ""
     }
 
+    private fun formatNow(skeleton: String): String = try {
+        val locale = Locale.getDefault()
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(Date())
+    } catch (e: Exception) {
+        ""
+    }
+
     /** Battery level in percent (-1 when unknown) and whether the phone is charging. Needs no permission. */
     private fun battery(context: Context): Pair<Int, Boolean> = try {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -81,6 +88,8 @@ object RenderEnvFactory {
             systemAccent = accent,
             density = density,
             dateText = dateText(),
+            weekdayText = formatNow("EEE"),
+            shortDateText = formatNow("dMMM"),
             nowMillis = System.currentTimeMillis(),
             batteryPercent = batteryPercent,
             charging = charging,

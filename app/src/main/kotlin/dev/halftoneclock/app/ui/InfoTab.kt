@@ -45,7 +45,6 @@ private val TYPE_LABELS = linkedMapOf(
     "date" to "Date",
     "week" to "Week number",
     "dayOfYear" to "Day of year",
-    "ampm" to "AM / PM",
     "battery" to "Battery",
     "zone" to "Second time zone",
     "alarm" to "Next alarm",
@@ -92,7 +91,7 @@ private fun previewText(el: Element): String {
                 loc,
             ),
         )
-        "week" -> now.get(WeekFields.of(loc).weekOfYear()).let { if (long) "Week $it" else "W$it" }
+        "week" -> now.get(WeekFields.ISO.weekOfWeekBasedYear()).let { if (long) "Week $it" else "W$it" }
         "dayOfYear" -> now.dayOfYear.let { if (long) "Day $it" else "D$it" }
         "ampm" -> if (now.hour < 12) "AM" else "PM"
         "battery" -> if (el.flag) "\u25CF\u25CF\u25CF\u25CF\u25CB 78%" else "\u25CF\u25CF\u25CF\u25CF\u25CB"
@@ -109,7 +108,7 @@ private fun previewText(el: Element): String {
 
 /** The Extras tab: pieces of extra information around the clock, picked from preview cards. */
 @Composable
-fun ExtrasTab(theme: Theme, onChange: (Theme) -> Unit) {
+fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), onChange: (Theme) -> Unit) {
     val elements = theme.elements
     fun set(list: List<Element>) = onChange(theme.copy(elements = list.mapIndexed { i, e -> e.copy(order = i) }))
     var category by rememberSaveable { mutableStateOf("All") }
@@ -138,7 +137,7 @@ fun ExtrasTab(theme: Theme, onChange: (Theme) -> Unit) {
                     title = TYPE_LABELS[el.type] ?: "Element",
                     preview = previewText(el),
                     fontId = el.font,
-                    trailing = el.slot.replaceFirstChar { it.uppercase() },
+                    trailing = if (el in hidden) "Hidden at this size" else el.slot.replaceFirstChar { it.uppercase() },
                     selected = index == selected,
                     onClick = { selected = if (selected == index) -1 else index },
                 )
@@ -358,7 +357,7 @@ private fun ElementEditor(
         }
 
         Text("Font", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
-        FontField(fontId = element.font, onPick = { onChange(element.copy(font = it)) })
+        FontField(fontId = element.font, onPick = { onChange(element.copy(font = it)) }, licensesLink = false)
 
         SwitchRow(
             title = "Same color as the clock text",

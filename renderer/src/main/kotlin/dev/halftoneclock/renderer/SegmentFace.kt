@@ -43,12 +43,15 @@ internal class SegmentFace(private val variant: String) : FaceRenderer {
         val collapse = variant == "clean" && digits[0] < 0
         val minuteScale = opt.minuteScale
         val widthRatio = 0.56f
-        val gap = 0.14f
+        // The gap between two digits grows with the segment thickness, so thick segments never touch.
+        val gap = max(0.22f, 1.5f * opt.segThickness)
         val hw = widthRatio
         val mw = widthRatio * minuteScale
         val hourBlock = if (collapse) hw else 2 * hw + gap * hw
-        val colon = hw * 0.4f
-        val colonPad = hw * 0.12f
+        val showColon = showColon(opt.colonMode, minuteScale)
+        // Without a colon the hours and minutes are still set apart by a clear gap.
+        val colon = if (showColon) hw * 0.4f else 0f
+        val colonPad = if (showColon) hw * 0.12f else hw * 0.2f
         val minuteBlock = 2 * mw + gap * mw
         val height = max(1f, minuteScale)
         val total = hourBlock + colonPad + colon + colonPad + minuteBlock + opt.segSlant * height
@@ -73,12 +76,19 @@ internal class SegmentFace(private val variant: String) : FaceRenderer {
             xs[0] = x
         }
         xs[1] = x; x += ws[1]
-        val colonX = x + (colonPad + colon / 2f) * k
+        val colonX = if (showColon) x + (colonPad + colon / 2f) * k else Float.NaN
         x += (colonPad * 2 + colon) * k
         xs[2] = x; x += ws[2] + gap * ws[2]
         xs[3] = x; x += ws[3]
         val bounds = RectF(x0, bottom - height * k, x0 + total * k, bottom)
         return Geometry(xs, ws, hs, ts, bottom, colonX, ws[1] * opt.segThickness * 1.1f, area.centerX(), bounds)
+    }
+
+    /** "auto" hides the colon when the hours and minutes differ in size (the size already tells them apart). */
+    private fun showColon(mode: String, minuteScale: Float): Boolean = when (mode) {
+        "always" -> true
+        "never" -> false
+        else -> kotlin.math.abs(minuteScale - 1f) < 0.02f
     }
 
     override val ampmStyle: String get() = "dots"
@@ -116,20 +126,27 @@ internal class SegmentFace(private val variant: String) : FaceRenderer {
         val use24 = TimeFmt.use24(theme, env)
         val digits = TimeFmt.digits(env.time, use24, theme.clock.leadingZero)
         withSlant(canvas, g, theme.clock.options.segSlant) {
-            path.rewind()
-            for (i in 0..3) {
-                val d = digits[i]
-                if (d < 0) continue
-                addDigit(path, g.digitX[i], g.bottom - g.digitH[i], g.digitW[i], g.digitH[i], g.thickness[i], GLYPHS[d])
+            val hourColor = theme.clock.dotColor.toArgb()
+            val minuteColor = (theme.clock.minuteColor ?: theme.clock.dotColor).toArgb()
+            for (part in 0..1) {
+                path.rewind()
+                for (i in part * 2..part * 2 + 1) {
+                    val d = digits[i]
+                    if (d < 0) continue
+                    addDigit(path, g.digitX[i], g.bottom - g.digitH[i], g.digitW[i], g.digitH[i], g.thickness[i], GLYPHS[d])
+                }
+                paint.color = if (part == 0) hourColor else minuteColor
+                canvas.drawPath(path, paint)
             }
-            paint.color = theme.clock.dotColor.toArgb()
-            canvas.drawPath(path, paint)
             // The colon is drawn here, not in the cached layer: its place depends on the digits.
-            val half = g.colonSize / 2f
-            val top = g.bottom - g.digitH[1]
-            for (f in floatArrayOf(0.33f, 0.67f)) {
-                val cy = top + g.digitH[1] * f
-                canvas.drawRect(g.colonX - half, cy - half, g.colonX + half, cy + half, paint)
+            if (!g.colonX.isNaN()) {
+                paint.color = hourColor
+                val half = g.colonSize / 2f
+                val top = g.bottom - g.digitH[1]
+                for (f in floatArrayOf(0.33f, 0.67f)) {
+                    val cy = top + g.digitH[1] * f
+                    canvas.drawRect(g.colonX - half, cy - half, g.colonX + half, cy + half, paint)
+                }
             }
         }
     }

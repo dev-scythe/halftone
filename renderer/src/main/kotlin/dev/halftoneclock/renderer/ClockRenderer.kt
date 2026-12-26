@@ -31,13 +31,11 @@ class ClockRenderer {
         val theme = ThemeResolver.resolve(saved, env)
         val w = widthPx.coerceIn(1, MAX_SIDE)
         val h = heightPx.coerceIn(1, MAX_SIDE)
-        val face = FaceRegistry.find(theme.clock)
-        val info = FaceRegistry.info(theme.clock.face)
-
-        // The info elements take their room first, then the AM/PM marker takes some beside the digits.
-        val info0 = InfoElements.layout(theme, faceArea(theme, w, h), env)
-        val badge = InfoElements.badge(theme, info0.clockArea, env, face, "ampm" in info.capabilities)
-        val area = badge?.faceArea ?: info0.clockArea
+        val plan = plan(theme, w, h, env)
+        val face = plan.face
+        val info0 = plan.info
+        val badge = plan.badge
+        val area = plan.area
 
         val staticLayer = staticLayer(theme, w, h, face, area, env)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -47,6 +45,36 @@ class ClockRenderer {
         if (badge != null) InfoElements.drawBadge(canvas, badge)
         InfoElements.draw(canvas, info0, theme, env)
         return out
+    }
+
+    private class Plan(val face: FaceRenderer, val info: InfoElements.Layout, val badge: InfoElements.Badge?, val area: RectF, val ampmWanted: Boolean)
+
+    /** The info elements take their room first, then the AM/PM marker finds a place around the digits. */
+    private fun plan(theme: Theme, w: Int, h: Int, env: RenderEnv): Plan {
+        val face = FaceRegistry.find(theme.clock)
+        val info = FaceRegistry.info(theme.clock.face)
+        val info0 = InfoElements.layout(theme, faceArea(theme, w, h), env)
+        val ampmSupported = "ampm" in info.capabilities && "ringLines" !in info.capabilities
+        val badge = InfoElements.badge(theme, info0.clockArea, env, face, ampmSupported)
+        val wanted = ampmSupported && theme.clock.ampm.enabled && !(TimeFmt.use24(theme, env) && theme.clock.ampm.onlyIn12Hour)
+        return Plan(face, info0, badge, badge?.faceArea ?: info0.clockArea, wanted)
+    }
+
+    /**
+     * What a drawing at this size leaves out or makes tiny, so the editor can say so.
+     * Elements and AM/PM that do not fit are hidden; text under about 9 dp is hard to read.
+     */
+    class Report(val hiddenElements: List<dev.halftoneclock.settings.Element>, val ampmHidden: Boolean, val smallestTextDp: Float?)
+
+    @Synchronized
+    fun report(saved: Theme, widthPx: Int, heightPx: Int, env: RenderEnv = RenderEnv()): Report {
+        val theme = ThemeResolver.resolve(saved, env)
+        val plan = plan(theme, widthPx.coerceIn(1, MAX_SIDE), heightPx.coerceIn(1, MAX_SIDE), env)
+        val sizes = ArrayList<Float>()
+        for (item in plan.info.items) sizes += item.height * item.scale
+        plan.badge?.let { sizes += it.textH }
+        val smallest = sizes.minOrNull()?.let { it / env.density }
+        return Report(plan.info.hidden, plan.ampmWanted && plan.badge == null, smallest)
     }
 
     private fun staticLayer(theme: Theme, w: Int, h: Int, face: FaceRenderer, area: RectF, env: RenderEnv): Bitmap {

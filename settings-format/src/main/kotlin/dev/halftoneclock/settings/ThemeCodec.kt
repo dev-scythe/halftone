@@ -28,7 +28,17 @@ object ThemeCodec {
     private val fontIdPattern = Regex("^[a-z0-9-]{1,40}$")
     private val elementTypes = setOf("weekday", "date", "week", "dayOfYear", "ampm", "battery", "zone", "alarm", "text")
     private val slots = setOf("above", "below", "left", "right")
-    private val ampmPositions = setOf("top", "middle", "bottom")
+    private val ampmPositions = setOf("top-left", "top-right", "bottom-left", "bottom-right", "beside")
+    private val ringLines = setOf("none", "weekday", "date", "ampm")
+    private val colonModes = setOf("auto", "always", "never")
+
+    /** Positions from older versions ("top", "middle", "bottom") map to the nearest new one. */
+    private fun ampmPosition(old: String): String = when {
+        old in ampmPositions -> old
+        old == "bottom" -> "bottom-right"
+        old == "middle" -> "beside"
+        else -> "top-right"
+    }
     private val zoneIdPattern = Regex("^[A-Za-z0-9_+\\-]{1,30}(/[A-Za-z0-9_+\\-]{1,30}){0,2}$")
     const val MAX_ELEMENTS = 8
 
@@ -53,7 +63,7 @@ object ThemeCodec {
     internal fun sanitize(theme: Theme): Theme = theme.copy(
         container = theme.container?.let { sanitizeContainer(it) },
         clock = sanitizeClock(theme.clock),
-        elements = theme.elements.take(MAX_ELEMENTS).map { sanitizeElement(it) },
+        elements = theme.elements.filter { it.type != "ampm" }.take(MAX_ELEMENTS).map { sanitizeElement(it) },
         behavior = theme.behavior.copy(
             tapAction = if (theme.behavior.tapAction in tapActions) theme.behavior.tapAction else "open-settings",
             seconds = theme.behavior.seconds.copy(
@@ -104,9 +114,14 @@ object ThemeCodec {
             segSlant = clamp(c.options.segSlant, 0f, 0.4f),
             ghost = clamp(c.options.ghost, 0f, 1f),
             minuteScale = clamp(c.options.minuteScale, 0.5f, 1.5f),
+            gradient = clamp(c.options.gradient, 0f, 1f),
+            colonMode = if (c.options.colonMode in colonModes) c.options.colonMode else "auto",
         ),
+        lineAbove = if (c.lineAbove in ringLines) c.lineAbove else "weekday",
+        lineBelow = if (c.lineBelow in ringLines) c.lineBelow else "date",
+        minuteColor = c.minuteColor?.let { clampColor(it) },
         ampm = c.ampm.copy(
-            position = if (c.ampm.position in ampmPositions) c.ampm.position else "top",
+            position = ampmPosition(c.ampm.position),
             font = if (c.ampm.font == "default" || fontIdPattern.matches(c.ampm.font)) c.ampm.font else "default",
             size = clamp(c.ampm.size, 0.03f, 0.2f),
             color = c.ampm.color?.let { clampColor(it) },
