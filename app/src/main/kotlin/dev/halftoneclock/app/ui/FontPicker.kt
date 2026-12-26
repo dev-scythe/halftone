@@ -42,7 +42,7 @@ import dev.halftoneclock.renderer.FontInfo
 import dev.halftoneclock.renderer.FontLibrary
 import dev.halftoneclock.settings.Clock
 
-private fun familyFor(id: String): FontFamily? = FontLibrary.typeface(id)?.let { FontFamily(it) }
+internal fun familyFor(id: String): FontFamily? = FontLibrary.typeface(id)?.let { FontFamily(it) }
 
 /**
  * The font setting: shows the current font and opens a bottom sheet (a bit taller than half the

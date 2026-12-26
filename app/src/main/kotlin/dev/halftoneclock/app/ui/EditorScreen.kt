@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -97,12 +98,12 @@ private val ThemeSaver: Saver<Theme, String> = Saver(
 
 private val SHAPE_LABELS = listOf("Widget size", "Square", "Wide", "Tall")
 private val BACKDROP_LABELS = listOf("Dark", "Light", "Wallpaper")
-private val TAB_TITLES = listOf("Faces", "Style", "Info", "Box", "Behavior")
-private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Info, Icons.Filled.Home, Icons.Filled.Settings)
+private val TAB_TITLES = listOf("Faces", "Style", "Extras", "Box", "Behavior")
+private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Add, Icons.Filled.Home, Icons.Filled.Settings)
 
 /**
  * The settings screen for one widget: a live preview that stays in view, five tabs
- * (face gallery, style, info, container, behavior) and a save bar.
+ * (face gallery, style, extras, container, behavior) and a save bar.
  *
  * @param widgetDp the size of the widget being edited, in dp, as the launcher reports it
  */
@@ -218,7 +219,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 when (tab) {
                     0 -> FacesTab(theme, light) { theme = it }
                     1 -> StyleTab(theme) { theme = it }
-                    2 -> InfoTab(theme) { theme = it }
+                    2 -> ExtrasTab(theme) { theme = it }
                     3 -> ContainerTab(theme) { theme = it }
                     else -> BehaviorTab(
                         theme = theme,
@@ -352,7 +353,7 @@ private fun PreviewPane(
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 12.dp)
+                .padding(top = (12f + ((availH.value - dh * fit) / 2f).coerceAtLeast(0f)).dp)
                 .size((dw * fit).dp, (dh * fit).dp),
         )
         var hintVisible by remember { mutableStateOf(true) }
@@ -731,13 +732,13 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
             }
             if ("pattern" in caps) {
                 Text("Dot pattern", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                SegmentedRow(
-                    options = listOf("rings" to "Rings", "sunflower" to "Sunflower", "grid" to "Square", "hex" to "Hex"),
+                PatternTiles(
+                    options = listOf("halftone" to "Halftone", "sunflower" to "Sunflower", "grid" to "Square", "hex" to "Hex"),
                     selected = clock.options.pattern,
                     onSelect = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(pattern = it)))) },
                 )
                 Text(
-                    "The dial is always a true circle. Rings and Sunflower fit it exactly.",
+                    "The dial is always a true circle. Halftone and Sunflower fit it exactly; Square and Hex fill the rim with Edge detail.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

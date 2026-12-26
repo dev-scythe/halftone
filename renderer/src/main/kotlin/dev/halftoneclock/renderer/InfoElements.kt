@@ -288,8 +288,15 @@ internal object InfoElements {
 
     // ------------------------------------------------------------ AM/PM next to the digits
 
-    /** The small AM or PM marker of text faces: room reserved at the right of the face, and the marker itself. */
-    class Badge(val faceArea: RectF, val text: String, val paint: Paint, val cx: Float, val cy: Float, val color: Int, val halo: Int)
+    /**
+     * The small AM or PM marker: [faceArea] is what is left for the face once room for the marker is
+     * reserved at the right, and [draw] paints the marker in the face's own style.
+     */
+    class Badge(val faceArea: RectF, val draw: (Canvas) -> Unit)
+
+    private val glyphA = listOf("01110", "10001", "10001", "11111", "10001", "10001", "10001")
+    private val glyphP = listOf("11110", "10001", "10001", "11110", "10000", "10000", "10000")
+    private val glyphM = listOf("10001", "11011", "10101", "10101", "10001", "10001", "10001")
 
     fun badge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, supported: Boolean): Badge? {
         val ampm: AmPm = theme.clock.ampm
@@ -298,44 +305,115 @@ internal object InfoElements {
         if (use24 && ampm.onlyIn12Hour) return null
         val text = if (env.time.hour < 12) "AM" else "PM"
         val base = min(area.width(), area.height())
+        val markStyle = face.ampmStyle
+        val textH = ampm.size * base
+
+        // Size of the marker, by style.
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = FontLibrary.typeface(ampm.font, defaultFace)
-            textSize = ampm.size * base
+            typeface = if (markStyle == "flip") {
+                FontLibrary.typeface(ampm.font, Typeface.create("sans-serif-condensed", Typeface.BOLD))
+            } else {
+                FontLibrary.typeface(ampm.font, defaultFace)
+            }
+            textSize = textH
             textAlign = Paint.Align.CENTER
         }
-        val widest = max(paint.measureText("AM"), paint.measureText("PM"))
-        val reserve = widest + base * 0.04f
+        val widestText = max(paint.measureText("AM"), paint.measureText("PM"))
+        val cell = textH * 1.6f / 7f
+        val markWidth: Float
+        val markHeight: Float
+        when (markStyle) {
+            "dots" -> { markWidth = 11f * cell; markHeight = 7f * cell }
+            "flip" -> { markWidth = widestText + textH * 0.7f; markHeight = textH * 1.9f }
+            else -> { markWidth = widestText; markHeight = textH }
+        }
+        val reserve = markWidth + base * 0.04f
         if (reserve > area.width() * 0.4f) return null
         val faceArea = RectF(area.left, area.top, area.right - reserve, area.bottom)
+
         // Where the digits are: asked from the face, or estimated.
-        val digits = face.textBounds(faceArea, theme, env) ?: run {
+        val known = face.textBounds(faceArea, theme, env)
+        val digits = known ?: run {
             val h = min(faceArea.height() * 0.8f, faceArea.width() * 0.42f)
             RectF(faceArea.left, faceArea.centerY() - h / 2f, faceArea.right, faceArea.centerY() + h / 2f)
         }
-        val textH = ampm.size * base
         val cy = when (ampm.position) {
-            "bottom" -> digits.bottom - textH / 2f
+            "bottom" -> digits.bottom - markHeight / 2f
             "middle" -> digits.centerY()
-            else -> digits.top + textH / 2f
+            else -> digits.top + markHeight / 2f
         }
-        val cx = area.right - reserve + base * 0.02f + widest / 2f
-        val color = (ampm.color ?: theme.clock.textColor).toArgb()
-        return Badge(faceArea, text, paint, cx, cy, color, theme.clock.hands.halo.toArgb())
+        val stripCx = area.right - reserve + base * 0.02f + markWidth / 2f
+        // Next to the digits when the face says where they end, otherwise in the reserved strip.
+        val cx = if (known != null) min(stripCx, known.right + base * 0.03f + markWidth / 2f) else stripCx
+
+        val halo = theme.clock.hands.halo.toArgb()
+        val drawDots: (Canvas) -> Unit = { canvas ->
+                val opt = theme.clock.options
+                val glyphs = listOf(if (text == "AM") glyphA else glyphP, glyphM)
+                val r = cell * 0.5f * 0.82f * opt.dotSize * (1f - 0.2f * opt.clarity)
+                val batch = DotBatch(2 * 35)
+                val left = cx - markWidth / 2f
+                val top = cy - markHeight / 2f
+                for (g in glyphs.indices) {
+                    val colOffset = if (g == 0) 0 else 6
+                    for (row in 0 until 7) for (col in 0 until 5) {
+                        if (glyphs[g][row][col] == '1') batch.add(left + (colOffset + col + 0.5f) * cell, top + (row + 0.5f) * cell, r)
+                    }
+                }
+                val color = (ampm.color ?: theme.clock.dotColor).toArgb()
+                batch.draw(canvas, DotPainter(face.ampmDotShape(theme)), color, 0f, opt.shadow, halo, cell * 0.3f)
+        }
+        val drawFlip: (Canvas) -> Unit = { canvas ->
+                val card = theme.clock.cardColor.toArgb()
+                val rect = RectF(cx - markWidth / 2f, cy - markHeight / 2f, cx + markWidth / 2f, cy + markHeight / 2f)
+                val radius = markHeight * 0.14f
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                canvas.save()
+                canvas.clipRect(rect.left, rect.top, rect.right, rect.centerY())
+                fill.color = card
+                canvas.drawRoundRect(rect, radius, radius, fill)
+                canvas.restore()
+                canvas.save()
+                canvas.clipRect(rect.left, rect.centerY(), rect.right, rect.bottom)
+                fill.color = shadeColor(card, 0.86f)
+                canvas.drawRoundRect(rect, radius, radius, fill)
+                canvas.restore()
+                val fm = paint.fontMetrics
+                paint.style = Paint.Style.FILL
+                paint.color = (ampm.color ?: theme.clock.textColor).toArgb()
+                canvas.drawText(text, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) / 2f, paint)
+                fill.color = android.graphics.Color.argb(120, 0, 0, 0)
+                val thick = max(1f, markHeight * 0.02f)
+                canvas.drawRect(rect.left, rect.centerY() - thick / 2f, rect.right, rect.centerY() + thick / 2f, fill)
+        }
+        val drawText: (Canvas) -> Unit = { canvas ->
+                val fm = paint.fontMetrics
+                val baseline = cy - (fm.ascent + fm.descent) / 2f
+                if ((halo ushr 24) > 0) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeJoin = Paint.Join.ROUND
+                    paint.strokeWidth = paint.textSize * 0.16f
+                    paint.color = halo
+                    canvas.drawText(text, cx, baseline, paint)
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = (ampm.color ?: theme.clock.textColor).toArgb()
+                canvas.drawText(text, cx, baseline, paint)
+        }
+        val draw = when (markStyle) {
+            "dots" -> drawDots
+            "flip" -> drawFlip
+            else -> drawText
+        }
+        return Badge(faceArea, draw)
     }
 
-    fun drawBadge(canvas: Canvas, badge: Badge) {
-        val paint = badge.paint
-        val fm = paint.fontMetrics
-        val baseline = badge.cy - (fm.ascent + fm.descent) / 2f
-        if ((badge.halo ushr 24) > 0) {
-            paint.style = Paint.Style.STROKE
-            paint.strokeJoin = Paint.Join.ROUND
-            paint.strokeWidth = paint.textSize * 0.16f
-            paint.color = badge.halo
-            canvas.drawText(badge.text, badge.cx, baseline, paint)
-        }
-        paint.style = Paint.Style.FILL
-        paint.color = badge.color
-        canvas.drawText(badge.text, badge.cx, baseline, paint)
-    }
+    fun drawBadge(canvas: Canvas, badge: Badge) = badge.draw(canvas)
+
+    private fun shadeColor(argb: Int, factor: Float): Int = android.graphics.Color.argb(
+        android.graphics.Color.alpha(argb),
+        (android.graphics.Color.red(argb) * factor).toInt().coerceIn(0, 255),
+        (android.graphics.Color.green(argb) * factor).toInt().coerceIn(0, 255),
+        (android.graphics.Color.blue(argb) * factor).toInt().coerceIn(0, 255),
+    )
 }

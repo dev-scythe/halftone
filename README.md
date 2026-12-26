@@ -16,8 +16,8 @@ Each widget keeps its own look, so you can place several.
 The preview at the top shows your widget live. Tap **Widget size** to try other shapes, and **Wallpaper** to see it on your own wallpaper or a picture you pick.
 
 - **Faces**: pick a clock face and a variant. Halftone analog, halftone digital, dot matrix, segment display (LCD or clean), flip clock, rings and line art.
-- **Style**: colors, font, dot pattern, fade out, hands, hour markers, digit sizes and the AM / PM marker. What you see depends on the face.
-- **Info**: add the date, weekday, week number, day of year, AM / PM, battery (shown as dots that grow with the charge), a second time zone, your next alarm or any text. Place each one above, below, left or right of the clock, and give it its own font, size and color. Info hides by itself when the widget is too small.
+- **Style**: colors, font, dot pattern (Halftone, Sunflower, Square, Hex), fade out, hands, hour markers, digit sizes and the AM / PM marker, which is drawn in the face's own style (dots, a small flip card). What you see depends on the face.
+- **Extras**: pick from preview cards (sorted by Date, Time, Battery, Text) to add the date, weekday, week number, day of year, AM / PM, battery (shown as dots that grow with the charge), a second time zone, your next alarm or any text. Place each one above, below, left or right of the clock, and give it its own font, size and color. Extras hide by themselves when the widget is too small.
 - **Box**: an optional container behind the clock, with shape, color, gradient, outline and shadow. Off by default, so the widget is transparent.
 - **Behavior**: tap action, 12 or 24 hour time, and wallpaper colors.
 

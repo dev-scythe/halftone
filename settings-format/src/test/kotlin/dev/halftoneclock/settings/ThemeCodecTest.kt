@@ -176,7 +176,7 @@ class ThemeCodecTest {
         val bad = ThemeCodec.decode(
             """{"clock":{"options":{"pattern":"spiral","edgeDetail":9,"fadeOut":3,"fadeStyle":"zigzag","fadeAngle":-40}}}""",
         )
-        assertEquals("sunflower", bad.clock.options.pattern)
+        assertEquals("halftone", bad.clock.options.pattern)
         assertEquals(2, bad.clock.options.edgeDetail)
         assertEquals(1f, bad.clock.options.fadeOut)
         assertEquals("edge", bad.clock.options.fadeStyle)
@@ -193,7 +193,7 @@ class ThemeCodecTest {
     @Test
     fun olderFilesGetDefaultsForMilestone3Fields() {
         val theme = ThemeCodec.decode("""{"clock":{"face":"halftone-analog"}}""")
-        assertEquals("sunflower", theme.clock.options.pattern)
+        assertEquals("halftone", theme.clock.options.pattern)
         assertEquals(1, theme.clock.options.edgeDetail)
         assertEquals(0f, theme.clock.options.fadeOut)
     }

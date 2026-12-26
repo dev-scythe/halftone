@@ -569,6 +569,10 @@ fun SegmentedRow(options: List<Pair<String, String>>, selected: String, onSelect
                 onClick = { onSelect(id) },
                 shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index, options.size),
                 icon = {},
+                colors = androidx.compose.material3.SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
             ) { Text(label, maxLines = 1, fontSize = 13.sp) }
         }
     }

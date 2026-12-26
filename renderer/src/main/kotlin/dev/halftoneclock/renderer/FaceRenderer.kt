@@ -19,6 +19,12 @@ interface FaceRenderer {
 
     /** Where the digits are drawn inside [area], so the AM/PM marker can sit beside them. null = unknown. */
     fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF? = null
+
+    /** How the AM/PM marker is drawn: "text" (the default), "dots" (small dot letters) or "flip" (a small flip card). */
+    val ampmStyle: String get() = "text"
+
+    /** The dot shape of the "dots" AM/PM marker. */
+    fun ampmDotShape(theme: Theme): String = theme.clock.options.dotShape
 }
 
 data class VariantInfo(val id: String, val label: String)

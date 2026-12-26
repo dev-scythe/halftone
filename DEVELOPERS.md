@@ -114,6 +114,17 @@ Gate:
 5. Classic with numbers: no hour bars, numbers at the rim, minute hand does not cover them.
 6. Colors tab shows the wallpaper-colors notice and the "Use my own colors" button.
 
+## Milestone 4.1 (halftone dial, AM/PM per face, Extras tab)
+
+New: the "halftone" pattern is the default (a hex lattice tilted 15 degrees; only dots that fit inside the circle are kept, then rim voids are filled with fitted dots, no rim ring); "rings" is gone and old themes fall back to "halftone". Clarity now blends dot sizes toward one even size (it barely showed before). Numerals clear the dots behind them, hand halo is a bit thicker. AM/PM is drawn per face through `FaceRenderer.ampmStyle` ("dots" for dot matrix, halftone digital and segment, "flip" for the flip clock, "text" otherwise) and anchors to `textBounds`. The Info tab became Extras (chip row plus preview cards). Dot pattern tiles replace the text buttons. The editor preview is centered above the preview buttons. Selected segmented buttons use the primary container color.
+
+Gate:
+1. Halftone dial: no radial spokes, clean circular edge, no big holes at the rim, numerals dial readable.
+2. Clarity slider: 20% already looks different from 0%.
+3. AM/PM: dotted letters on dot matrix and halftone digital, small flip card on flip, square dots on segment; Top/Middle/Bottom anchor to the digits in stacked layouts.
+4. Extras tab: chip row slides, tap a card in "Add" adds it and opens it, tap again closes it.
+5. Pattern tiles show four miniatures; selected tile is highlighted.
+
 ## Milestone 3 gate
 1. Halftone analog, each pattern: the outline is a round circle; hour markers sit on dots.
 2. Grid and Hex: Edge detail Off, Fine, Finest visibly fills the rim.

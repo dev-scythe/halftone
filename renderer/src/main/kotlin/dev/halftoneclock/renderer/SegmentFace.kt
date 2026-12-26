@@ -81,6 +81,10 @@ internal class SegmentFace(private val variant: String) : FaceRenderer {
         return Geometry(xs, ws, hs, ts, bottom, colonX, ws[1] * opt.segThickness * 1.1f, area.centerX(), bounds)
     }
 
+    override val ampmStyle: String get() = "dots"
+
+    override fun ampmDotShape(theme: Theme): String = "square"
+
     override fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF = geometry(area, theme, env).bounds
 
     private fun withSlant(canvas: Canvas, g: Geometry, slant: Float, block: () -> Unit) {

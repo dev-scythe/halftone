@@ -201,6 +201,14 @@ internal object TextMask {
         else -> area.width() / area.height() < 1.3f
     }
 
+    /** The part of the grid the digits are fitted into, for [build]. */
+    fun bounds(grid: CellGrid, stacked: Boolean): RectF {
+        val w = grid.cols * grid.cell
+        val h = grid.rows * grid.cell
+        val (fx0, fx1, fy0, fy1) = if (stacked) listOf(0.1f, 0.9f, 0.06f, 0.94f) else listOf(0.04f, 0.96f, 0.2f, 0.8f)
+        return RectF(grid.ox + w * fx0, grid.oy + h * fy0, grid.ox + w * fx1, grid.oy + h * fy1)
+    }
+
     fun build(grid: CellGrid, stacked: Boolean, hour: String, minute: String, typeface: Typeface): IntArray {
         val mask = Bitmap.createBitmap(grid.cols, grid.rows, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(mask)

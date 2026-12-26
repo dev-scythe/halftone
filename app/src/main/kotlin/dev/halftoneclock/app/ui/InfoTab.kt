@@ -1,24 +1,40 @@
 package dev.halftoneclock.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+import java.util.Locale
 import dev.halftoneclock.settings.ColorSpec
 import dev.halftoneclock.settings.Element
 import dev.halftoneclock.settings.Theme
@@ -47,60 +63,167 @@ private val ZONES = listOf(
 
 private fun zoneName(id: String): String = if (id == "UTC") "UTC" else id.substringAfterLast('/').replace('_', ' ')
 
-/** The Info tab: pieces of extra information around the clock, each with its own look and place. */
+private val CATEGORIES = listOf("All", "Date", "Time", "Battery", "Text")
+
+private fun categoryOf(type: String): String = when (type) {
+    "weekday", "date", "week", "dayOfYear" -> "Date"
+    "ampm", "zone", "alarm" -> "Time"
+    "battery" -> "Battery"
+    else -> "Text"
+}
+
+/** A sample of how the element looks right now, for its preview card. */
+private fun previewText(el: Element): String {
+    val loc = Locale.getDefault()
+    val now = ZonedDateTime.now()
+    val long = el.format == "long"
+    val raw = when (el.type) {
+        "weekday" -> now.dayOfWeek.getDisplayName(if (long) TextStyle.FULL else TextStyle.SHORT, loc)
+        "date" -> now.format(
+            DateTimeFormatter.ofPattern(
+                when (el.format) {
+                    "weekday" -> "EEE, d MMM"
+                    "us" -> "MMM d"
+                    "numeric" -> "dd/MM"
+                    "full" -> "dd/MM/yyyy"
+                    "long" -> "d MMMM yyyy"
+                    else -> "d MMM"
+                },
+                loc,
+            ),
+        )
+        "week" -> now.get(WeekFields.of(loc).weekOfYear()).let { if (long) "Week $it" else "W$it" }
+        "dayOfYear" -> now.dayOfYear.let { if (long) "Day $it" else "D$it" }
+        "ampm" -> if (now.hour < 12) "AM" else "PM"
+        "battery" -> if (el.flag) "\u25CF\u25CF\u25CF\u25CF\u25CB 78%" else "\u25CF\u25CF\u25CF\u25CF\u25CB"
+        "zone" -> {
+            val zone = try { ZoneId.of(el.text.ifEmpty { "UTC" }) } catch (e: Exception) { ZoneId.of("UTC") }
+            val name = el.label.ifEmpty { zoneName(zone.id).take(3).uppercase(loc) }
+            "$name " + ZonedDateTime.now(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+        }
+        "alarm" -> if (el.format == "time") "6:30" else el.label.ifEmpty { "Alarm" } + " 6:30"
+        else -> el.text.ifEmpty { "Custom text" }
+    }
+    return if (el.caps) raw.uppercase(loc) else raw
+}
+
+/** The Extras tab: pieces of extra information around the clock, picked from preview cards. */
 @Composable
-fun InfoTab(theme: Theme, onChange: (Theme) -> Unit) {
+fun ExtrasTab(theme: Theme, onChange: (Theme) -> Unit) {
     val elements = theme.elements
     fun set(list: List<Element>) = onChange(theme.copy(elements = list.mapIndexed { i, e -> e.copy(order = i) }))
+    var category by rememberSaveable { mutableStateOf("All") }
+    var selected by rememberSaveable { mutableStateOf(-1) }
 
     SettingsCard(
-        "Info around the clock",
+        "Extras",
         subtitle = "Date, battery, a second time zone and more. They sit above, below or beside the clock, " +
             "and hide by themselves when the widget is too small.",
     ) {
-        var menuOpen by remember { mutableStateOf(false) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { menuOpen = true },
-                enabled = elements.size < ThemeCodec.MAX_ELEMENTS,
-            ) { Text("Add") }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                for ((type, label) in TYPE_LABELS) {
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        onClick = {
-                            menuOpen = false
-                            set(elements + newElement(type))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (c in CATEGORIES) {
+                FilterChip(selected = c == category, onClick = { category = c }, label = { Text(c) })
+            }
+        }
+    }
+
+    val shown = elements.withIndex().filter { category == "All" || categoryOf(it.value.type) == category }
+    if (shown.isNotEmpty()) {
+        SettingsCard("On the clock", subtitle = "Tap one to change how it looks and where it sits.") {
+            for ((index, el) in shown) {
+                ExtraCard(
+                    title = TYPE_LABELS[el.type] ?: "Element",
+                    preview = previewText(el),
+                    fontId = el.font,
+                    trailing = el.slot.replaceFirstChar { it.uppercase() },
+                    selected = index == selected,
+                    onClick = { selected = if (selected == index) -1 else index },
+                )
+                if (index == selected) {
+                    ElementEditor(
+                        element = el,
+                        textColor = theme.clock.textColor,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < elements.size - 1,
+                        onChange = { changed -> set(elements.toMutableList().also { it[index] = changed }) },
+                        onMove = { delta ->
+                            val list = elements.toMutableList()
+                            val other = index + delta
+                            list[index] = list[other].also { list[other] = list[index] }
+                            set(list)
+                            selected = other
+                        },
+                        onRemove = {
+                            set(elements.toMutableList().also { it.removeAt(index) })
+                            selected = -1
                         },
                     )
                 }
             }
         }
-        if (elements.isEmpty()) {
-            Text(
-                "Nothing added yet. Tap Add to put the date, weekday or battery next to your clock.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
+    }
+
+    val full = elements.size >= ThemeCodec.MAX_ELEMENTS
+    SettingsCard(
+        "Add to the clock",
+        subtitle = if (full) "The clock can show up to ${ThemeCodec.MAX_ELEMENTS} extras. Remove one to add another." else null,
+    ) {
+        for ((type, label) in TYPE_LABELS) {
+            if (category != "All" && categoryOf(type) != category) continue
+            val sample = newElement(type)
+            ExtraCard(
+                title = label,
+                preview = previewText(sample),
+                fontId = "",
+                trailing = "Add",
+                selected = false,
+                enabled = !full,
+                onClick = {
+                    set(elements + sample)
+                    selected = elements.size
+                },
             )
         }
     }
+}
 
-    elements.forEachIndexed { index, el ->
-        ElementCard(
-            element = el,
-            textColor = theme.clock.textColor,
-            canMoveUp = index > 0,
-            canMoveDown = index < elements.size - 1,
-            onChange = { changed -> set(elements.toMutableList().also { it[index] = changed }) },
-            onMove = { delta ->
-                val list = elements.toMutableList()
-                val other = index + delta
-                list[index] = list[other].also { list[other] = list[index] }
-                set(list)
-            },
-            onRemove = { set(elements.toMutableList().also { it.removeAt(index) }) },
-        )
+/** One preview card: the element drawn in its own font, its name and where it is. */
+@Composable
+private fun ExtraCard(
+    title: String,
+    preview: String,
+    fontId: String,
+    trailing: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        shape = shape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            if (selected) 2.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    preview,
+                    fontSize = 22.sp,
+                    maxLines = 1,
+                    fontFamily = familyFor(fontId),
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(trailing, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 
@@ -113,7 +236,7 @@ private fun newElement(type: String): Element = when (type) {
 }
 
 @Composable
-private fun ElementCard(
+private fun ElementEditor(
     element: Element,
     textColor: ColorSpec,
     canMoveUp: Boolean,
@@ -122,7 +245,7 @@ private fun ElementCard(
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
 ) {
-    SettingsCard(TYPE_LABELS[element.type] ?: "Element") {
+    Column(modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
         Text("Place", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
         SegmentedRow(
             options = listOf("above" to "Above", "below" to "Below", "left" to "Left", "right" to "Right"),

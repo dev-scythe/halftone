@@ -128,7 +128,7 @@ internal class AnalogParts(private val theme: Theme) {
 
         paint.style = Paint.Style.FILL_AND_STROKE
         paint.strokeJoin = Paint.Join.ROUND
-        paint.strokeWidth = size * 0.014f
+        paint.strokeWidth = size * 0.019f
         paint.color = theme.clock.hands.halo.toArgb()
         canvas.drawPath(path, paint)
 

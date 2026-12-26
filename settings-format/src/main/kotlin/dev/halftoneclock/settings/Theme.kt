@@ -101,8 +101,8 @@ data class FaceOptions(
     val shadow: Float = 0f,
     /** Old option, kept so older files still load. The dial is always round now. */
     val roundEdge: Boolean = true,
-    /** Halftone analog dot layout: "rings" (concentric), "sunflower", "grid" or "hex". */
-    val pattern: String = "sunflower",
+    /** Halftone analog dot layout: "halftone" (tilted hex with a filled rim), "sunflower", "grid" or "hex". */
+    val pattern: String = "halftone",
     /** Grid and hex patterns: fills the stepped rim with smaller dots. 0 = off, 1 = fine, 2 = finest. */
     val edgeDetail: Int = 1,
     /** Halftone analog: how much the dots fade out, 0 = not at all. */

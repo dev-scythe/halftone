@@ -74,6 +74,19 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
     private fun radius(grid: Grid, theme: Theme): Float =
         grid.unit * 0.5f * 0.82f * theme.clock.options.dotSize * (1f - 0.2f * theme.clock.options.clarity)
 
+    override val ampmStyle: String get() = "dots"
+
+    override fun ampmDotShape(theme: Theme): String = if (variant == "square") "square" else "circle"
+
+    override fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF {
+        if (!classic(area, theme, env)) {
+            return TextMask.bounds(sampledGrid(area, theme, env), TextMask.stacked("auto", area))
+        }
+        val layout = layoutFor(area)
+        val g = grid(area, layout)
+        return RectF(g.ox, g.oy, g.ox + layout.cols * g.unit, g.oy + layout.rows * g.unit)
+    }
+
     override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         if (!classic(area, theme, env)) {
             val g = sampledGrid(area, theme, env)

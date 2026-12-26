@@ -42,6 +42,11 @@ internal class HalftoneDigitalFace(private val variant: String) : FaceRenderer {
 
     private fun faintColor(theme: Theme): Int = theme.clock.dotColor.toArgb(0.3f)
 
+    override val ampmStyle: String get() = "dots"
+
+    override fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF =
+        TextMask.bounds(grid(area, theme, env), TextMask.stacked(variant, area))
+
     override fun drawStatic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {
         val opt = theme.clock.options
         if (opt.clarity >= 0.95f) return
