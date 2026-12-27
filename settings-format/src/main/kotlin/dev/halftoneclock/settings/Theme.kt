@@ -21,6 +21,8 @@ data class Theme(
     val behavior: Behavior = Behavior(),
     /** Extra information shown around the clock: date, weekday, battery and so on. */
     val elements: List<Element> = emptyList(),
+    /** The saved clock settings of the other faces used in this widget, by face id, so switching back restores them. */
+    val faces: Map<String, Clock> = emptyMap(),
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -195,6 +197,8 @@ data class Behavior(
     /** "open-settings" or "none". */
     val tapAction: String = "open-settings",
     val seconds: Seconds = Seconds(),
+    /** What to do with unsaved changes when the face is switched: "ask", "keep" or "discard". */
+    val faceSwitch: String = "ask",
 )
 
 /** The small AM or PM marker next to the digits of text-based faces. */
@@ -241,4 +245,6 @@ data class Element(
     val flag: Boolean = false,
     /** Show the text in capital letters. */
     val caps: Boolean = false,
+    /** Put it on the same line as the element before it in the slot (rows only). Otherwise it gets its own line. */
+    val sameLine: Boolean = false,
 )

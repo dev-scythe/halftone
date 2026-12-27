@@ -148,13 +148,29 @@ internal object InfoElements {
         val left = rowOf("left")
         val right = rowOf("right")
 
-        // Rows: side by side, shrunk together when they do not fit the width.
-        fun rowSize(row: List<Item>): FloatArray {
-            if (row.isEmpty()) return floatArrayOf(0f, 0f)
-            val w = row.sumOf { it.width.toDouble() }.toFloat() + gap * (row.size - 1)
-            val s = min(1f, (area.width() - 2 * gap) / w)
-            for (it in row) it.scale = s
-            return floatArrayOf(w * s, row.maxOf { it.height } * s * 1.3f)
+        // Rows: every element gets its own line, unless it asks to share the line before it.
+        // A line that is too wide shrinks on its own; the lines are stacked.
+        fun linesOf(row: List<Item>): List<List<Item>> {
+            val out = ArrayList<MutableList<Item>>()
+            for (item in row) {
+                if (out.isEmpty() || !item.element.sameLine) out.add(arrayListOf(item)) else out.last().add(item)
+            }
+            return out
+        }
+        class Block(val lines: List<List<Item>>, val widths: FloatArray, val heights: FloatArray, val height: Float)
+        fun rowBlock(row: List<Item>): Block {
+            val lines = linesOf(row)
+            val widths = FloatArray(lines.size)
+            val heights = FloatArray(lines.size)
+            for ((i, line) in lines.withIndex()) {
+                val w = line.sumOf { it.width.toDouble() }.toFloat() + gap * (line.size - 1)
+                val s = min(1f, (area.width() - 2 * gap) / max(w, 1f))
+                for (it in line) it.scale = s
+                widths[i] = w * s
+                heights[i] = line.maxOf { it.height } * s * 1.3f
+            }
+            val total = heights.sum() + gap * max(0, lines.size - 1)
+            return Block(lines, widths, heights, total)
         }
         // Columns: stacked, shrunk together when they do not fit the height or take over the width.
         fun columnSize(col: List<Item>): FloatArray {
@@ -168,27 +184,31 @@ internal object InfoElements {
             return floatArrayOf(w * s, h * s)
         }
 
-        val aboveSize = rowSize(above)
-        val belowSize = rowSize(below)
+        val aboveBlock = rowBlock(above)
+        val belowBlock = rowBlock(below)
         val leftSize = columnSize(left)
         val rightSize = columnSize(right)
 
-        val top = area.top + if (above.isEmpty()) 0f else aboveSize[1] + gap
-        val bottom = area.bottom - if (below.isEmpty()) 0f else belowSize[1] + gap
+        val top = area.top + if (above.isEmpty()) 0f else aboveBlock.height + gap
+        val bottom = area.bottom - if (below.isEmpty()) 0f else belowBlock.height + gap
         val leftEdge = area.left + if (left.isEmpty()) 0f else leftSize[0] + gap * 2f
         val rightEdge = area.right - if (right.isEmpty()) 0f else rightSize[0] + gap * 2f
         val clock = RectF(leftEdge, top, max(rightEdge, leftEdge + 1f), max(bottom, top + 1f))
 
-        fun placeRow(row: List<Item>, size: FloatArray, centerY: Float) {
-            var x = area.centerX() - size[0] / 2f
-            for (it in row) {
-                it.cx = x + it.width * it.scale / 2f
-                it.cy = centerY
-                x += it.width * it.scale + gap
+        fun placeBlock(block: Block, top: Float) {
+            var y = top
+            for ((i, line) in block.lines.withIndex()) {
+                var x = area.centerX() - block.widths[i] / 2f
+                for (it in line) {
+                    it.cx = x + it.width * it.scale / 2f
+                    it.cy = y + block.heights[i] / 2f
+                    x += it.width * it.scale + gap
+                }
+                y += block.heights[i] + gap
             }
         }
-        placeRow(above, aboveSize, area.top + aboveSize[1] / 2f)
-        placeRow(below, belowSize, area.bottom - belowSize[1] / 2f)
+        placeBlock(aboveBlock, area.top)
+        placeBlock(belowBlock, area.bottom - belowBlock.height)
 
         fun placeColumn(col: List<Item>, size: FloatArray, centerX: Float) {
             var y = area.centerY() - size[1] / 2f
@@ -297,154 +317,264 @@ internal object InfoElements {
      */
     class Badge(val faceArea: RectF, val textH: Float, val draw: (Canvas) -> Unit)
 
-    private val glyphA = listOf("01110", "10001", "10001", "11111", "10001", "10001", "10001")
-    private val glyphP = listOf("11110", "10001", "10001", "11110", "10000", "10000", "10000")
-    private val glyphM = listOf("10001", "11011", "10101", "10101", "10001", "10001", "10001")
-
     fun badge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, supported: Boolean): Badge? {
         val ampm: AmPm = theme.clock.ampm
         if (!ampm.enabled || !supported) return null
         val use24 = TimeFmt.use24(theme, env)
         if (use24 && ampm.onlyIn12Hour) return null
-        if (face.textBounds(area, theme, env) == null) return null
+        if (face.textBounds(area, theme, env) == null && face.ampmCards(area, theme, env) == null) return null
         val text = if (env.time.hour < 12) "AM" else "PM"
         val base = min(area.width(), area.height())
-        val markStyle = face.ampmStyle
+        // The marker always uses the clock's own font, so it matches the digits.
+        val typeface = FontLibrary.typeface(theme.clock.font, defaultFace)
+        return when (face.ampmStyle) {
+            "flip" -> flipBadge(theme, area, env, face, text, base, typeface)
+            "dots" -> dotsBadge(theme, area, env, face, text, base, typeface)
+            else -> textBadge(theme, area, env, face, text, base, typeface)
+        }
+    }
+
+    // ---- the marker printed on a flip card corner
+
+    private fun flipBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float, typeface: Typeface): Badge? {
+        val cards = face.ampmCards(area, theme, env) ?: return null
+        val ampm = theme.clock.ampm
+        val union = RectF(cards[0])
+        for (c in cards) union.union(c)
+        val position = ampm.position
+        val card = if (position == "beside" && cards.size > 2) {
+            cards[2]
+        } else {
+            val cornerX = if (position.endsWith("left")) union.left else union.right
+            val cornerY = if (position.startsWith("top")) union.top else union.bottom
+            cards.minByOrNull { c ->
+                val x = if (position.endsWith("left")) c.left else c.right
+                val y = if (position.startsWith("top")) c.top else c.bottom
+                (x - cornerX) * (x - cornerX) + (y - cornerY) * (y - cornerY)
+            } ?: cards[0]
+        }
+        val textH = min(ampm.size * base, 0.14f * card.height())
+        val inset = card.width() * 0.07f
+        val left = position.endsWith("left") || position == "beside"
+        val top = position.startsWith("top") || position == "beside"
+        val color = (ampm.color ?: theme.clock.textColor).toArgb()
+        val draw: (Canvas) -> Unit = { canvas ->
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.typeface = typeface
+                textSize = textH * 1.35f
+                textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
+                this.color = withAlphaScale(color, 0.85f)
+            }
+            val bounds = android.graphics.Rect()
+            paint.getTextBounds("AM", 0, 2, bounds)
+            val x = if (left) card.left + inset else card.right - inset
+            val y = if (top) card.top + inset - bounds.top else card.bottom - inset - bounds.bottom
+            canvas.drawText(text, x, y, paint)
+        }
+        return Badge(area, textH, draw)
+    }
+
+    // ---- shared placement around the digits
+
+    private class Spot(val faceArea: RectF, val cx: Float, val cy: Float)
+
+    /**
+     * Finds room for a marker of [w] by [h] in the margin around the digits. The face is shrunk evenly
+     * around its center, by at most a few percent, only when the margin is too small. [snap] moves the
+     * marker onto the face's dot lattice for the shrunk area.
+     */
+    private fun marginSpot(
+        area: RectF, theme: Theme, env: RenderEnv, face: FaceRenderer, position: String,
+        w: Float, h: Float, gap: Float, snap: Boolean,
+    ): Spot? {
+        val side = position == "beside"
+        val cap = if (side) 0.12f * area.width() else 0.10f * area.height()
+        for (step in 0..4) {
+            val d = cap * step / 4f / 2f
+            val shrunk = RectF(area)
+            if (side) shrunk.inset(d, 0f) else shrunk.inset(0f, d)
+            val digits = face.textBounds(shrunk, theme, env) ?: continue
+            var cx: Float
+            var cy: Float
+            when (position) {
+                "top-left" -> { cx = digits.left + w / 2f; cy = digits.top - gap - h / 2f }
+                "bottom-left" -> { cx = digits.left + w / 2f; cy = digits.bottom + gap + h / 2f }
+                "bottom-right" -> { cx = digits.right - w / 2f; cy = digits.bottom + gap + h / 2f }
+                "beside" -> { cx = digits.right + gap + w / 2f; cy = digits.centerY() }
+                else -> { cx = digits.right - w / 2f; cy = digits.top - gap - h / 2f }
+            }
+            if (snap) {
+                val lat = face.ampmLattice(shrunk, theme, env)
+                if (lat != null && lat[2] > 0f) {
+                    cx = lat[0] + Math.round((cx - w / 2f - lat[0]) / lat[2]) * lat[2] + w / 2f
+                    cy = lat[1] + Math.round((cy - h / 2f - lat[1]) / lat[2]) * lat[2] + h / 2f
+                }
+            }
+            val fits = cx - w / 2f >= area.left - 0.5f && cx + w / 2f <= area.right + 0.5f &&
+                cy - h / 2f >= area.top - 0.5f && cy + h / 2f <= area.bottom + 0.5f
+            if (fits) return Spot(shrunk, cx, cy)
+        }
+        return null
+    }
+
+    // ---- dots: the clock's font turned into dots on the face's own grid
+
+    /** The text drawn in [typeface] with a cap height of [rows] cells: its width in cells and which cells are lit. */
+    private fun glyphCells(label: String, rows: Int, typeface: Typeface): Pair<Int, BooleanArray> {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            color = 0xFFFFFFFF.toInt()
+            textSize = 100f
+        }
+        val bounds = android.graphics.Rect()
+        paint.getTextBounds("AM", 0, 2, bounds)
+        paint.textSize = 100f * rows / bounds.height().coerceAtLeast(1)
+        paint.getTextBounds(label, 0, label.length, bounds)
+        val cols = bounds.width().coerceAtLeast(3)
+        val bitmap = android.graphics.Bitmap.createBitmap(cols, rows, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawText(label, -bounds.left.toFloat(), -bounds.top.toFloat(), paint)
+        val pixels = IntArray(cols * rows)
+        bitmap.getPixels(pixels, 0, cols, 0, 0, cols, rows)
+        bitmap.recycle()
+        return cols to BooleanArray(cols * rows) { (pixels[it] ushr 24) >= 110 }
+    }
+
+    private fun dotsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float, typeface: Typeface): Badge? {
+        val ampm = theme.clock.ampm
+        val opt = theme.clock.options
         val position = ampm.position
         val gap = base * 0.03f
+        val lattice = face.ampmLattice(area, theme, env)
+        val mask = face.ampmMask(area, theme, env)
+        val left = position.endsWith("left") || position == "beside"
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = if (markStyle == "flip") {
-                FontLibrary.typeface(ampm.font, Typeface.create("sans-serif-condensed", Typeface.BOLD))
-            } else {
-                FontLibrary.typeface(ampm.font, defaultFace)
+        for (scale in floatArrayOf(1f, 0.85f, 0.7f)) {
+            val textH = ampm.size * base * scale
+            val cell = if (lattice != null && lattice[2] > 0f) lattice[2] else max(1.5f, textH / 7f)
+            val rows = max(5, Math.round(textH / cell))
+            val cells = glyphCells(text, rows, typeface)
+            val cols = max(cells.first, max(glyphCells("AM", rows, typeface).first, glyphCells("PM", rows, typeface).first))
+            val w = cols * cell
+            val h = rows * cell
+
+            var spot: Spot? = null
+            // 1. Empty cells inside the face's own grid, nearest to the chosen corner.
+            if (mask != null && lattice != null) spot = gridSpot(mask, cols, rows, position, area)
+            // 2. The margin around the digits.
+            if (spot == null) spot = marginSpot(area, theme, env, face, position, w, h, gap, lattice != null)
+            if (spot == null) continue
+
+            val faceArea = spot.faceArea
+            val cx = spot.cx
+            val cy = spot.cy
+            val drawn = cells
+            val color = (ampm.color ?: theme.clock.dotColor).toArgb()
+            val halo = theme.clock.hands.halo.toArgb()
+            val offAlpha = face.ampmOffAlpha(theme)
+            val r = cell * 0.5f * 0.82f * opt.dotSize * (1f - 0.2f * opt.clarity)
+            val shape = face.ampmDotShape(theme)
+            val draw: (Canvas) -> Unit = { canvas ->
+                val x0 = cx - w / 2f
+                val y0 = cy - h / 2f
+                val painter = DotPainter(shape)
+                if (offAlpha > 0f) {
+                    val off = withAlphaScale(color, offAlpha)
+                    for (j in 0 until rows) for (i in 0 until cols) painter.draw(canvas, x0 + (i + 0.5f) * cell, y0 + (j + 0.5f) * cell, r, off)
+                }
+                val batch = DotBatch(cols * rows)
+                // Left positions line the word up with the left edge, right positions with the right edge.
+                val shift = if (left) 0 else cols - drawn.first
+                for (j in 0 until rows) for (i in 0 until drawn.first) {
+                    if (drawn.second[j * drawn.first + i]) batch.add(x0 + (i + shift + 0.5f) * cell, y0 + (j + 0.5f) * cell, r)
+                }
+                batch.draw(canvas, painter, color, 0f, opt.shadow, halo, cell * 0.3f)
             }
+            return Badge(faceArea, textH, draw)
+        }
+        return null
+    }
+
+    /** The free spot of [cols] by [rows] cells nearest to the chosen corner, with one empty cell around it. */
+    private fun gridSpot(mask: LitMask, cols: Int, rows: Int, position: String, area: RectF): Spot? {
+        if (cols + 2 > mask.cols || rows + 2 > mask.rows) return null
+        val w = mask.cols
+        val h = mask.rows
+        // Summed-area table of lit cells.
+        val sum = IntArray((w + 1) * (h + 1))
+        for (j in 0 until h) for (i in 0 until w) {
+            sum[(j + 1) * (w + 1) + i + 1] = (if (mask.lit[j * w + i]) 1 else 0) +
+                sum[j * (w + 1) + i + 1] + sum[(j + 1) * (w + 1) + i] - sum[j * (w + 1) + i]
+        }
+        fun litIn(c0: Int, r0: Int, c1: Int, r1: Int): Int {
+            val a = c0.coerceIn(0, w)
+            val b = r0.coerceIn(0, h)
+            val c = c1.coerceIn(0, w)
+            val d = r1.coerceIn(0, h)
+            return sum[d * (w + 1) + c] - sum[b * (w + 1) + c] - sum[d * (w + 1) + a] + sum[b * (w + 1) + a]
+        }
+        val targetC = if (position.endsWith("left")) 0 else w - cols
+        val targetR = when {
+            position == "beside" -> (h - rows) / 2
+            position.startsWith("top") -> 0
+            else -> h - rows
+        }
+        var best = -1L
+        var bestC = 0
+        var bestR = 0
+        for (r0 in 0..h - rows) for (c0 in 0..w - cols) {
+            if (litIn(c0 - 1, r0 - 1, c0 + cols + 1, r0 + rows + 1) != 0) continue
+            val dc = (c0 - targetC).toLong()
+            val dr = (r0 - targetR).toLong()
+            val score = dc * dc + dr * dr
+            if (best < 0 || score < best) {
+                best = score
+                bestC = c0
+                bestR = r0
+            }
+        }
+        if (best < 0) return null
+        val cell = mask.cell
+        return Spot(
+            area,
+            mask.ox + (bestC + cols / 2f) * cell,
+            mask.oy + (bestR + rows / 2f) * cell,
+        )
+    }
+
+    // ---- plain text marker (faces without dots or cards)
+
+    private fun textBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float, typeface: Typeface): Badge? {
+        val ampm = theme.clock.ampm
+        val gap = base * 0.03f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
             textAlign = Paint.Align.CENTER
         }
-
-        // The marker at scale [s]: its text height, width and height.
-        class Size(val textH: Float, val w: Float, val h: Float, val cell: Float)
-        fun sizeAt(s: Float): Size {
-            val textH = ampm.size * base * s
+        for (scale in floatArrayOf(1f, 0.85f, 0.7f)) {
+            val textH = ampm.size * base * scale
             paint.textSize = textH
-            val widest = max(paint.measureText("AM"), paint.measureText("PM"))
-            val cell = textH * 1.6f / 7f
-            return when (markStyle) {
-                "dots" -> Size(textH, 11f * cell, 7f * cell, cell)
-                "flip" -> Size(textH, widest + textH * 0.7f, textH * 1.9f, cell)
-                else -> Size(textH, widest, textH, cell)
-            }
-        }
-
-        // The marker's center for the digits [d], or null when it would leave [within].
-        fun place(d: RectF, size: Size, within: RectF): Pair<Float, Float>? {
-            val cx: Float
-            val cy: Float
-            when (position) {
-                "top-left" -> { cx = d.left + size.w / 2f; cy = d.top - gap - size.h / 2f }
-                "bottom-left" -> { cx = d.left + size.w / 2f; cy = d.bottom + gap + size.h / 2f }
-                "bottom-right" -> { cx = d.right - size.w / 2f; cy = d.bottom + gap + size.h / 2f }
-                "beside" -> { cx = d.right + gap + size.w / 2f; cy = d.centerY() }
-                else -> { cx = d.right - size.w / 2f; cy = d.top - gap - size.h / 2f }
-            }
-            val fits = cx - size.w / 2f >= within.left - 0.5f && cx + size.w / 2f <= within.right + 0.5f &&
-                cy - size.h / 2f >= within.top - 0.5f && cy + size.h / 2f <= within.bottom + 0.5f
-            return if (fits) cx to cy else null
-        }
-
-        // Full size first; if the digits leave no margin, give up a few percent of the face on that
-        // side only. Then try a smaller marker. Never draw over the digits.
-        val isSide = position == "beside"
-        val cap = if (isSide) 0.10f * area.width() else 0.06f * area.height()
-        var found: Triple<RectF, Size, Pair<Float, Float>>? = null
-        for (s in floatArrayOf(1f, 0.85f, 0.7f)) {
-            val size = sizeAt(s)
-            for (step in 0..4) {
-                val d = cap * step / 4f
-                val shrunk = RectF(area)
-                when (position) {
-                    "top-left", "top-right" -> shrunk.top += d
-                    "bottom-left", "bottom-right" -> shrunk.bottom -= d
-                    else -> shrunk.right -= d
-                }
-                val digits = face.textBounds(shrunk, theme, env) ?: continue
-                val center = place(digits, size, area)
-                if (center != null) {
-                    found = Triple(shrunk, size, center)
-                    break
-                }
-            }
-            if (found != null) break
-        }
-        val (faceArea, size, center) = found ?: return null
-        val markWidth = size.w
-        val markHeight = size.h
-        val cell = size.cell
-        val textH = size.textH
-        paint.textSize = textH
-        val cx = center.first
-        val cy = center.second
-
-        val halo = theme.clock.hands.halo.toArgb()
-        val drawDots: (Canvas) -> Unit = { canvas ->
-                val opt = theme.clock.options
-                val glyphs = listOf(if (text == "AM") glyphA else glyphP, glyphM)
-                val r = cell * 0.5f * 0.82f * opt.dotSize * (1f - 0.2f * opt.clarity)
-                val batch = DotBatch(2 * 35)
-                val left = cx - markWidth / 2f
-                val top = cy - markHeight / 2f
-                for (g in glyphs.indices) {
-                    val colOffset = if (g == 0) 0 else 6
-                    for (row in 0 until 7) for (col in 0 until 5) {
-                        if (glyphs[g][row][col] == '1') batch.add(left + (colOffset + col + 0.5f) * cell, top + (row + 0.5f) * cell, r)
-                    }
-                }
-                val color = (ampm.color ?: theme.clock.dotColor).toArgb()
-                batch.draw(canvas, DotPainter(face.ampmDotShape(theme)), color, 0f, opt.shadow, halo, cell * 0.3f)
-        }
-        val drawFlip: (Canvas) -> Unit = { canvas ->
-                val card = theme.clock.cardColor.toArgb()
-                val rect = RectF(cx - markWidth / 2f, cy - markHeight / 2f, cx + markWidth / 2f, cy + markHeight / 2f)
-                val radius = markHeight * 0.14f
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-                canvas.save()
-                canvas.clipRect(rect.left, rect.top, rect.right, rect.centerY())
-                fill.color = card
-                canvas.drawRoundRect(rect, radius, radius, fill)
-                canvas.restore()
-                canvas.save()
-                canvas.clipRect(rect.left, rect.centerY(), rect.right, rect.bottom)
-                fill.color = shadeColor(card, 0.86f)
-                canvas.drawRoundRect(rect, radius, radius, fill)
-                canvas.restore()
+            val w = max(paint.measureText("AM"), paint.measureText("PM"))
+            val spot = marginSpot(area, theme, env, face, ampm.position, w, textH, gap, false) ?: continue
+            val halo = theme.clock.hands.halo.toArgb()
+            val color = (ampm.color ?: theme.clock.textColor).toArgb()
+            val draw: (Canvas) -> Unit = { canvas ->
                 val fm = paint.fontMetrics
-                paint.style = Paint.Style.FILL
-                paint.color = (ampm.color ?: theme.clock.textColor).toArgb()
-                canvas.drawText(text, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) / 2f, paint)
-                fill.color = android.graphics.Color.argb(120, 0, 0, 0)
-                val thick = max(1f, markHeight * 0.02f)
-                canvas.drawRect(rect.left, rect.centerY() - thick / 2f, rect.right, rect.centerY() + thick / 2f, fill)
-        }
-        val drawText: (Canvas) -> Unit = { canvas ->
-                val fm = paint.fontMetrics
-                val baseline = cy - (fm.ascent + fm.descent) / 2f
+                val baseline = spot.cy - (fm.ascent + fm.descent) / 2f
                 if ((halo ushr 24) > 0) {
                     paint.style = Paint.Style.STROKE
                     paint.strokeJoin = Paint.Join.ROUND
                     paint.strokeWidth = paint.textSize * 0.16f
                     paint.color = halo
-                    canvas.drawText(text, cx, baseline, paint)
+                    canvas.drawText(text, spot.cx, baseline, paint)
                 }
                 paint.style = Paint.Style.FILL
-                paint.color = (ampm.color ?: theme.clock.textColor).toArgb()
-                canvas.drawText(text, cx, baseline, paint)
+                paint.color = color
+                canvas.drawText(text, spot.cx, baseline, paint)
+            }
+            return Badge(spot.faceArea, textH, draw)
         }
-        val draw = when (markStyle) {
-            "dots" -> drawDots
-            "flip" -> drawFlip
-            else -> drawText
-        }
-        return Badge(faceArea, textH, draw)
+        return null
     }
 
     fun drawBadge(canvas: Canvas, badge: Badge) = badge.draw(canvas)

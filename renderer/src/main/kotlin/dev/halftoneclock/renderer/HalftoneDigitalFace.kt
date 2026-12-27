@@ -44,6 +44,24 @@ internal class HalftoneDigitalFace(private val variant: String) : FaceRenderer {
 
     override val ampmStyle: String get() = "dots"
 
+    override fun ampmLattice(area: RectF, theme: Theme, env: RenderEnv): FloatArray {
+        val g = grid(area, theme, env)
+        return floatArrayOf(g.ox, g.oy, g.cell)
+    }
+
+    override fun ampmMask(area: RectF, theme: Theme, env: RenderEnv): LitMask {
+        val g = grid(area, theme, env)
+        val use24 = TimeFmt.use24(theme, env)
+        val pixels = TextMask.build(
+            g,
+            TextMask.stacked(variant, area),
+            TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
+            TimeFmt.minuteText(env.time),
+            FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif-black", Typeface.NORMAL)),
+        )
+        return LitMask(g.cols, g.rows, g.cell, g.ox, g.oy, BooleanArray(pixels.size) { pixels[it] >= 64 })
+    }
+
     override fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF =
         TextMask.bounds(grid(area, theme, env), TextMask.stacked(variant, area))
 

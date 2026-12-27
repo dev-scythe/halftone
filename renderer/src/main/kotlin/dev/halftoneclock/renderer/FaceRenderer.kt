@@ -25,7 +25,22 @@ interface FaceRenderer {
 
     /** The dot shape of the "dots" AM/PM marker. */
     fun ampmDotShape(theme: Theme): String = theme.clock.options.dotShape
+
+    /** The dot lattice of the face as [x origin, y origin, cell size], so a "dots" marker can snap to it. null = none. */
+    fun ampmLattice(area: RectF, theme: Theme, env: RenderEnv): FloatArray? = null
+
+    /** The lit cells of the current time on the face's lattice, so the marker can sit in empty cells. null = unknown. */
+    fun ampmMask(area: RectF, theme: Theme, env: RenderEnv): LitMask? = null
+
+    /** The faint "off" dot alpha the face draws behind its digits, 0 when it draws none. */
+    fun ampmOffAlpha(theme: Theme): Float = 0f
+
+    /** The cards of a "flip" face in reading order, so the marker can be printed on a card corner. */
+    fun ampmCards(area: RectF, theme: Theme, env: RenderEnv): List<RectF>? = null
 }
+
+/** Which cells of a dot grid are lit: a grid of [cols] by [rows] cells of size [cell] starting at ([ox], [oy]). */
+class LitMask(val cols: Int, val rows: Int, val cell: Float, val ox: Float, val oy: Float, val lit: BooleanArray)
 
 data class VariantInfo(val id: String, val label: String)
 

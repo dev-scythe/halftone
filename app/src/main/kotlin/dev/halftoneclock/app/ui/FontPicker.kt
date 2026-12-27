@@ -112,7 +112,7 @@ fun FontField(fontId: String, onPick: (String) -> Unit, note: String? = null, li
 
     if (open) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.58f).dp
+        val sheetHeight = LocalSheetHeight.current ?: (LocalConfiguration.current.screenHeightDp * 0.58f).dp
         ModalBottomSheet(
             // Swiping down, tapping outside or going back all count as Cancel.
             onDismissRequest = { onPick(original); open = false },

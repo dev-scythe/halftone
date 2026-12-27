@@ -68,6 +68,8 @@ internal class FlipFace(private val variant: String) : FaceRenderer {
 
     override val ampmStyle: String get() = "flip"
 
+    override fun ampmCards(area: RectF, theme: Theme, env: RenderEnv): List<RectF> = layout(area).cards
+
     override fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF {
         val cards = layout(area).cards
         val box = RectF(cards[0])

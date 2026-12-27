@@ -31,6 +31,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -343,6 +346,9 @@ fun ColorRowSheet(
     }
 }
 
+/** The tallest a bottom sheet may be, so the preview above it stays fully visible. null means no limit. */
+val LocalSheetHeight = compositionLocalOf<Dp?> { null }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ColorSheet(
@@ -370,16 +376,19 @@ fun ColorSheet(
         onChange(color.copy(hex = hex))
     }
 
+    val maxHeight = LocalSheetHeight.current
     ModalBottomSheet(
         onDismissRequest = {
             RecentColors.add(color.hex)
             onDismiss()
         },
         sheetState = sheetState,
+        scrimColor = Color.Transparent,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = maxHeight ?: Dp.Unspecified)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),

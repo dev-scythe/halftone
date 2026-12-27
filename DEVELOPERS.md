@@ -190,3 +190,12 @@ Check on a real phone, ideally two different brands:
 - `ClockRenderer.report(...)` returns hidden extras, whether AM/PM was left out, and the smallest text height in dp. The editor shows it as a note and "Hidden at this size" badges; the start screen has a "Your widgets" list with previews and an Edit button.
 
 Gate checklist: build passes; check Square/Wide/Tall for AM/PM on dot matrix, halftone digital, flip, segment and Rings; check the segment colon and minute colors; open "Your widgets" with at least two widgets.
+
+
+## Milestone 4.2.1 (fixes from testing)
+
+- Extras: elements in a slot now stack as separate lines; `Element.sameLine` puts one on the line before it.
+- AM/PM always uses the clock's font. Dot faces turn it into dots on the face's own lattice (`FaceRenderer.ampmLattice`, `ampmMask`, `ampmOffAlpha`) and look for empty cells nearest the chosen corner (`InfoElements.gridSpot`) before using the margin. Margin placement shrinks the face evenly around its center, at most 10% of its height (12% of its width for "beside"). Flip prints it on a card corner (`ampmCards`). Rings draws it raised after the time.
+- `Theme.faces` remembers the other faces used in a widget (max 12). `Behavior.faceSwitch` is ask, keep or discard. The editor keeps `baselines` (as last saved) and `entry` (as entered this session); leaving a face with unsaved changes asks via `FaceSwitchSheet`. Nothing reaches the widget before Save.
+- Bottom sheets are limited to the space below the preview (`LocalSheetHeight`).
+- Face thumbnails use each variant's own defaults plus the current colors and font.

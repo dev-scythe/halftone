@@ -214,22 +214,32 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         var below = if (clock.showDate) lineText(clock.lineBelow, env, use24, theme) else ""
         val ampmShown = clock.ampm.enabled && (!use24 || !clock.ampm.onlyIn12Hour)
         val hasAmPmLine = clock.showDate && (clock.lineAbove == "ampm" || clock.lineBelow == "ampm")
-        if (ampmShown && !hasAmPmLine) {
-            val mark = if (env.time.hour < 12) "AM" else "PM"
-            if (below.isBlank()) below = mark else if (above.isBlank()) above = mark else below = "$below  $mark"
-        }
+        // A small AM/PM raised after the time, unless it already has a line of its own.
+        val mark = if (ampmShown && !hasAmPmLine) (if (env.time.hour < 12) "AM" else "PM") else null
         val top = above.isNotBlank()
         val bottom = below.isNotBlank()
         val lines = (if (top) 1 else 0) + (if (bottom) 1 else 0)
 
-        val boxW = clearR * 2f * 0.78f
+        val boxW = clearR * 2f * (if (mark != null) 0.68f else 0.78f)
         val boxH = g.size * (if (lines == 2) 0.17f else if (lines == 1) 0.2f else 0.22f)
         fitter.fit("00:00", RectF(0f, 0f, boxW, boxH))
         val textSize = textPaint.textSize
 
-        val offset = textSize * 0.62f
+        val offset = textSize * 0.8f
         val timeY = g.cy + offset * ((if (top) 1 else 0) - (if (bottom) 1 else 0)) / 2f
-        fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
+        if (mark == null) {
+            fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
+        } else {
+            val timeWidth = textPaint.measureText(text)
+            datePaint.textSize = textSize * 0.3f
+            val markWidth = datePaint.measureText(mark)
+            val spacing = textSize * 0.08f
+            val total = timeWidth + spacing + markWidth
+            val timeCx = g.cx - total / 2f + timeWidth / 2f
+            fitter.drawCentered(canvas, text, timeCx, timeY, clock.textColor.toArgb())
+            val markCx = timeCx + timeWidth / 2f + spacing + markWidth / 2f
+            dateFitter.drawCentered(canvas, mark, markCx, timeY - textSize * 0.25f, clock.textColor.toArgb(0.75f))
+        }
 
         val lineColor = clock.textColor.toArgb(0.75f)
         fun drawLine(value: String, centerY: Float) {

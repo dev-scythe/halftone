@@ -76,6 +76,31 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
 
     override val ampmStyle: String get() = "dots"
 
+    override fun ampmOffAlpha(theme: Theme): Float = 0.13f * (1f - 0.5f * theme.clock.options.clarity)
+
+    override fun ampmLattice(area: RectF, theme: Theme, env: RenderEnv): FloatArray {
+        if (!classic(area, theme, env)) {
+            val g = sampledGrid(area, theme, env)
+            return floatArrayOf(g.ox, g.oy, g.cell)
+        }
+        val g = grid(area, layoutFor(area))
+        return floatArrayOf(g.ox, g.oy, g.unit)
+    }
+
+    override fun ampmMask(area: RectF, theme: Theme, env: RenderEnv): LitMask? {
+        if (classic(area, theme, env)) return null
+        val g = sampledGrid(area, theme, env)
+        val use24 = TimeFmt.use24(theme, env)
+        val pixels = TextMask.build(
+            g,
+            TextMask.stacked("auto", area),
+            TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
+            TimeFmt.minuteText(env.time),
+            FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif", Typeface.BOLD)),
+        )
+        return LitMask(g.cols, g.rows, g.cell, g.ox, g.oy, BooleanArray(pixels.size) { pixels[it] >= 64 })
+    }
+
     override fun ampmDotShape(theme: Theme): String = if (variant == "square") "square" else "circle"
 
     override fun textBounds(area: RectF, theme: Theme, env: RenderEnv): RectF {

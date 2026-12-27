@@ -273,4 +273,15 @@ class ThemeCodecTest {
         assertTrue(c.minuteColor != null)
         assertNull(ThemeCodec.decode("{}").clock.minuteColor)
     }
+
+    @Test
+    fun rememberedFacesAndFaceSwitchAreSanitized() {
+        val theme = Theme(
+            faces = mapOf("flip" to Clock(face = "flip"), "BAD ID!" to Clock()),
+            behavior = Behavior(faceSwitch = "nonsense"),
+        )
+        val back = ThemeCodec.decode(ThemeCodec.encode(theme))
+        assertEquals(setOf("flip"), back.faces.keys)
+        assertEquals("ask", back.behavior.faceSwitch)
+    }
 }

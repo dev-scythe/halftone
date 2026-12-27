@@ -33,6 +33,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import dev.halftoneclock.settings.Clock
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -118,6 +128,49 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     var imageNonce by rememberSaveable { mutableIntStateOf(0) }
     var imageShift by rememberSaveable { mutableFloatStateOf(0.5f) }
 
+    // What each face looked like when this widget was last saved, and when it was entered in this session.
+    val baselines = remember { HashMap<String, Clock>().apply { putAll(initial.faces); put(initial.clock.face, initial.clock) } }
+    val entry = remember { HashMap<String, Clock>().apply { putAll(baselines) } }
+    var pendingFace by remember { mutableStateOf<Pair<FaceInfo, String>?>(null) }
+
+    // Bottom sheets open below the preview, so the whole widget stays visible.
+    val density = LocalDensity.current
+    val statusBar = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val shapeDp = previewDp(shapeIndex, widgetDp)
+    val sheetMax = (LocalConfiguration.current.screenHeightDp.dp - statusBar - previewHeightDp(shapeDp.second).dp - 24.dp)
+        .coerceAtLeast(240.dp)
+
+    fun enter(face: FaceInfo, variant: String, base: Theme) {
+        val remembered = base.faces[face.id]
+        val next = if (remembered != null) {
+            base.copy(clock = remembered.copy(face = face.id, variant = variant), faces = base.faces - face.id)
+        } else {
+            ThemeEdits.withFace(base, face, variant)
+        }
+        entry[face.id] = next.clock
+        theme = next
+    }
+
+    /** The theme with the current face stored: as it is now ([keep]) or as it was last saved. */
+    fun leave(keep: Boolean): Theme {
+        val cur = theme.clock
+        val stored: Clock? = if (keep) cur else baselines[cur.face]
+        return theme.copy(faces = if (stored != null) theme.faces + (cur.face to stored) else theme.faces - cur.face)
+    }
+
+    fun pickFace(face: FaceInfo, variant: String) {
+        if (theme.clock.face == face.id) {
+            theme = ThemeEdits.withFace(theme, face, variant)
+            return
+        }
+        val dirty = entry[theme.clock.face]?.let { it != theme.clock } ?: false
+        when {
+            !dirty || theme.behavior.faceSwitch == "keep" -> enter(face, variant, leave(true))
+            theme.behavior.faceSwitch == "discard" -> enter(face, variant, leave(false))
+            else -> pendingFace = face to variant
+        }
+    }
+
     val image = remember(imageNonce) { PreviewBackdrop.load(context)?.let { trimSystemBars(it) } }
     val wallpaperLight = remember(image) {
         if (image != null) PreviewBackdrop.isLight(image) else RenderEnvFactory.detectLightWallpaper(context)
@@ -141,6 +194,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     }
     val pickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
+    CompositionLocalProvider(LocalSheetHeight provides sheetMax) {
     Scaffold(
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
@@ -223,7 +277,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
             ) {
                 SizeNote(report)
                 when (tab) {
-                    0 -> FacesTab(theme, light) { theme = it }
+                    0 -> FacesTab(theme, light) { f, v -> pickFace(f, v) }
                     1 -> StyleTab(theme) { theme = it }
                     2 -> ExtrasTab(theme, report.hiddenElements) { theme = it }
                     3 -> ContainerTab(theme) { theme = it }
@@ -240,9 +294,50 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
             }
         }
     }
+    }
+
+    pendingFace?.let { (face, variant) ->
+        val name = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }?.label ?: "this face"
+        FaceSwitchSheet(
+            faceName = name,
+            onKeep = { enter(face, variant, leave(true)); pendingFace = null },
+            onDiscard = { enter(face, variant, leave(false)); pendingFace = null },
+            onStay = { pendingFace = null },
+        )
+    }
+}
+
+/** Asks what to do with unsaved changes to a face before another face is chosen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FaceSwitchSheet(faceName: String, onKeep: () -> Unit, onDiscard: () -> Unit, onStay: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onStay, sheetState = state, scrimColor = Color.Transparent) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+        ) {
+            Text("Keep your changes to $faceName?", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Kept changes are stored when you press Save. If you discard them, $faceName goes back to how it was when you last saved.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Button(onClick = onKeep, modifier = Modifier.padding(top = 16.dp).fillMaxWidth()) { Text("Keep changes") }
+            OutlinedButton(onClick = onDiscard, modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) { Text("Discard changes") }
+            TextButton(onClick = onStay, modifier = Modifier.padding(top = 4.dp).fillMaxWidth()) { Text("Stay here") }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- preview
+
+/** The height of the preview card in dp for a widget of height [dh]. */
+private fun previewHeightDp(dh: Int): Int = (dh + 88).coerceIn(218, 348)
 
 /** The size in dp the preview is drawn at for the chosen shape. */
 private fun previewDp(shapeIndex: Int, widgetDp: Pair<Int, Int>): Pair<Int, Int> = when (shapeIndex) {
@@ -334,7 +429,7 @@ private fun PreviewPane(
     }
 
     // Tall for big widgets, so the clock can be shown at its real size.
-    val previewHeight = (dh + 88).coerceIn(218, 348)
+    val previewHeight = previewHeightDp(dh)
     val showPicture = backdrop == 2 && image != null
 
     BoxWithConstraints(
@@ -432,7 +527,7 @@ private fun PreviewPane(
 // ---------------------------------------------------------------- faces
 
 @Composable
-private fun FacesTab(theme: Theme, light: Boolean, onChange: (Theme) -> Unit) {
+private fun FacesTab(theme: Theme, light: Boolean, onPick: (FaceInfo, String) -> Unit) {
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
@@ -446,11 +541,22 @@ private fun FacesTab(theme: Theme, light: Boolean, onChange: (Theme) -> Unit) {
                 ) {
                     for (variant in pair) {
                         val selected = theme.clock.face == face.id && theme.clock.variant == variant.id
-                        val sample = ThemeEdits.withFace(theme, face, variant.id).copy(container = null, elements = emptyList())
+                        // Each thumbnail shows the variant's own look; only your colors and font carry over.
+                        val own = ThemeEdits.withFace(Theme.default(), face, variant.id)
+                        val sample = own.copy(
+                            container = null,
+                            elements = emptyList(),
+                            clock = own.clock.copy(
+                                dotColor = theme.clock.dotColor,
+                                markerColor = theme.clock.markerColor,
+                                textColor = theme.clock.textColor,
+                                font = theme.clock.font,
+                            ),
+                        )
                         val bitmap = remember(sample.clock, light) { renderer.render(sample, 320, 320, env) }
                         Box(modifier = Modifier.weight(1f)) {
                             FaceThumb(label = variant.label, selected = selected, image = bitmap, light = light) {
-                                onChange(ThemeEdits.withFace(theme, face, variant.id))
+                                onPick(face, variant.id)
                             }
                         }
                     }
@@ -729,8 +835,11 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                 LabeledSlider("Size", ampm.size, 0.03f..0.2f, "%.0f%%".format(ampm.size * 100f), default = 0.08f) {
                     edit(ampm.copy(size = it))
                 }
-                Text("Font", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
-                FontField(fontId = ampm.font, onPick = { edit(ampm.copy(font = it)) })
+                Text(
+                    "AM / PM uses the same font as the clock.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 SwitchRow(
                     title = "Same color as the clock text",
                     checked = ampm.color == null,
@@ -1099,6 +1208,14 @@ private fun BehaviorTab(
             options = listOf("open-settings" to "Open settings", "none" to "Do nothing"),
             selected = behavior.tapAction,
             onSelect = { onChange(theme.copy(behavior = behavior.copy(tapAction = it))) },
+        )
+    }
+
+    SettingsCard("When you switch faces", subtitle = "What happens to unsaved changes to the face you are leaving.") {
+        ChipRow(
+            options = listOf("ask" to "Ask me", "keep" to "Always keep", "discard" to "Always discard"),
+            selected = behavior.faceSwitch,
+            onSelect = { onChange(theme.copy(behavior = behavior.copy(faceSwitch = it))) },
         )
     }
 

@@ -17,6 +17,8 @@ object ThemeCodec {
     }
 
     private val tapActions = setOf("open-settings", "none")
+    private val faceSwitchModes = setOf("ask", "keep", "discard")
+    private val faceIdPattern = Regex("^[a-z0-9-]{1,24}$")
     private val dotShapes = setOf("circle", "square", "diamond", "ring")
     private val handStyles = setOf("rounded", "tapered", "needle", "bar")
     private val markerStyles = setOf("dots", "bars", "numerals", "none")
@@ -41,6 +43,7 @@ object ThemeCodec {
     }
     private val zoneIdPattern = Regex("^[A-Za-z0-9_+\\-]{1,30}(/[A-Za-z0-9_+\\-]{1,30}){0,2}$")
     const val MAX_ELEMENTS = 8
+    const val MAX_REMEMBERED_FACES = 12
 
     fun encode(theme: Theme): String = json.encodeToString(Theme.serializer(), theme)
 
@@ -64,7 +67,12 @@ object ThemeCodec {
         container = theme.container?.let { sanitizeContainer(it) },
         clock = sanitizeClock(theme.clock),
         elements = theme.elements.filter { it.type != "ampm" }.take(MAX_ELEMENTS).map { sanitizeElement(it) },
+        faces = theme.faces.entries
+            .filter { faceIdPattern.matches(it.key) }
+            .take(MAX_REMEMBERED_FACES)
+            .associate { it.key to sanitizeClock(it.value) },
         behavior = theme.behavior.copy(
+            faceSwitch = if (theme.behavior.faceSwitch in faceSwitchModes) theme.behavior.faceSwitch else "ask",
             tapAction = if (theme.behavior.tapAction in tapActions) theme.behavior.tapAction else "open-settings",
             seconds = theme.behavior.seconds.copy(
                 intervalSeconds = theme.behavior.seconds.intervalSeconds.coerceIn(1, 60),
