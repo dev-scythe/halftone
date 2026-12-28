@@ -277,7 +277,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
             ) {
-                SizeNote(report)
+                SizeNote(report, isWideFace(theme) && widgetDp.second > widgetDp.first * 0.8f)
                 when (tab) {
                     0 -> FacesTab(
                         theme, light,
@@ -365,14 +365,9 @@ private fun previewDp(shapeIndex: Int, widgetDp: Pair<Int, Int>): Pair<Int, Int>
     else -> widgetDp.first.coerceAtLeast(40) to widgetDp.second.coerceAtLeast(40)
 }
 
-/** A short warning drawn on the preview itself when AM / PM cannot be shown, or the widget is much taller than a wide face. */
-private fun previewNote(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int, Int>): String? {
-    if (report.ampmHidden) return "AM / PM has no room. Make the widget bigger or the clock smaller."
-    if (isWideFace(theme) && widgetDp.second > widgetDp.first * 0.8f) {
-        return "This face is wide. Make the widget shorter for the best fit."
-    }
-    return null
-}
+/** A short warning drawn on the preview itself, only when AM / PM cannot be shown. */
+private fun previewNote(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int, Int>): String? =
+    if (report.ampmHidden) "AM / PM does not fit. Make the clock smaller or the widget bigger." else null
 
 /** Faces that are much wider than tall; they leave empty bands in a tall widget. */
 internal fun isWideFace(theme: Theme): Boolean = theme.clock.face in WIDE_FACES
@@ -381,21 +376,28 @@ private val WIDE_FACES = setOf("segment", "dot-matrix", "halftone-digital", "fli
 
 /** A note under the preview when something is hidden at this size or the text is very small. */
 @Composable
-private fun SizeNote(report: ClockRenderer.Report) {
+private fun SizeNote(report: ClockRenderer.Report, tallWide: Boolean = false) {
     val smallest = report.smallestTextDp
     val tiny = smallest != null && smallest < 9f
-    if (report.hiddenElements.isEmpty() && !report.ampmHidden && !tiny) return
+    if (report.hiddenElements.isEmpty() && !report.ampmHidden && !tiny && !tallWide) return
     val parts = ArrayList<String>()
     if (report.hiddenElements.isNotEmpty()) parts += "${report.hiddenElements.size} extra(s) are hidden because the widget is too small for them"
     if (report.ampmHidden) parts += "AM / PM has no room"
     if (tiny) parts += "the smallest text is only about ${smallest!!.toInt()} dp tall and will be hard to read"
+    val message = if (parts.isEmpty()) {
+        ""
+    } else {
+        parts.joinToString("; ").replaceFirstChar { it.uppercase() } + ". Try a bigger widget, a larger size, or fewer extras."
+    }
+    val tip = "This clock is designed for a wide, short widget, so the hours and minutes are stacked in a tall one. " +
+        "For one row, press and hold the widget on your home screen and drag its top or bottom edge to make it shorter."
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.tertiaryContainer,
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) {
         Text(
-            parts.joinToString("; ").replaceFirstChar { it.uppercase() } + ". Try a bigger widget, a larger size, or fewer extras.",
+            if (tallWide) (if (message.isEmpty()) tip else "$message $tip") else message,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onTertiaryContainer,
             modifier = Modifier.padding(12.dp),

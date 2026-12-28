@@ -253,7 +253,7 @@ private fun YourWidgets(tick: Long) {
                 }
                 if (isWideFace(theme) && h > w * 0.8f) {
                     Text(
-                        "This face is wide. Press and hold the widget, then drag its top or bottom handle to make it shorter.",
+                        "This clock is made for a wide, short widget, so it is stacked in a tall one. Press and hold the widget, then drag its top or bottom edge to make it shorter for a single row.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

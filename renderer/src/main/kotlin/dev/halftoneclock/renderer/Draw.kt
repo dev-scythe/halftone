@@ -228,8 +228,10 @@ internal object TextMask {
             val top = RectF(cols * 0.1f, rows * 0.06f, cols * 0.9f, rows * 0.47f)
             val bottom = RectF(cols * 0.1f, rows * 0.53f, cols * 0.9f, rows * 0.94f)
             fitter.fit("00", top)
-            if (part != 2) fitter.drawCentered(canvas, hour, top.centerX(), top.centerY(), white)
-            if (part != 1) fitter.drawCentered(canvas, minute, bottom.centerX(), bottom.centerY(), white)
+            // The two rows sit a little closer together than their boxes.
+            val pull = rows * 0.03f
+            if (part != 2) fitter.drawCentered(canvas, hour, top.centerX(), top.centerY() + pull, white)
+            if (part != 1) fitter.drawCentered(canvas, minute, bottom.centerX(), bottom.centerY() - pull, white)
         } else {
             val box = RectF(cols * 0.04f, rows * 0.2f, cols * 0.96f, rows * 0.8f)
             fitter.fit("00:00", box)
