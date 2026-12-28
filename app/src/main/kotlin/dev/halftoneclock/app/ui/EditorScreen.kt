@@ -605,8 +605,8 @@ private fun FacesTab(
     onApplyLook: (Look) -> Unit,
     onReset: () -> Unit,
 ) {
-    val looks = remember { LookStore.all(LocalContext.current) }
     val context = LocalContext.current
+    val looks = remember { LookStore.all(context) }
     val renderer = remember { ClockRenderer() }
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
