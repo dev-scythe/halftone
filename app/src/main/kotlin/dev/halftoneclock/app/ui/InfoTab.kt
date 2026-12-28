@@ -106,16 +106,17 @@ private fun previewText(el: Element): String {
     return if (el.caps) raw.uppercase(loc) else raw
 }
 
-/** The Extras tab: pieces of extra information around the clock, picked from preview cards. */
+/** The Elements tab: pieces of extra information around the clock, picked from preview cards. */
 @Composable
-fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), onChange: (Theme) -> Unit) {
+fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), hint: Hint? = null, onChange: (Theme) -> Unit) {
     val elements = theme.elements
     fun set(list: List<Element>) = onChange(theme.copy(elements = list.mapIndexed { i, e -> e.copy(order = i) }))
     var category by rememberSaveable { mutableStateOf("All") }
     var selected by rememberSaveable { mutableStateOf(-1) }
 
+    if (hint != null) HintCard(hint)
     SettingsCard(
-        "Extras",
+        "Elements",
         subtitle = "Date, battery, a second time zone and more. They sit above, below or beside the clock, " +
             "and hide by themselves when the widget is too small.",
     ) {
@@ -168,7 +169,7 @@ fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), onChange: (Them
     val full = elements.size >= ThemeCodec.MAX_ELEMENTS
     SettingsCard(
         "Add to the clock",
-        subtitle = if (full) "The clock can show up to ${ThemeCodec.MAX_ELEMENTS} extras. Remove one to add another." else null,
+        subtitle = if (full) "The clock can show up to ${ThemeCodec.MAX_ELEMENTS} elements. Remove one to add another." else null,
     ) {
         for ((type, label) in TYPE_LABELS) {
             if (category != "All" && categoryOf(type) != category) continue

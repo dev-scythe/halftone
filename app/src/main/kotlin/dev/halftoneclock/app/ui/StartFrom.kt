@@ -3,7 +3,9 @@ package dev.halftoneclock.app.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -104,12 +106,13 @@ fun ThemeThumb(theme: Theme, size: Dp = 96.dp) {
 
 /** A card with a thumbnail and a name. */
 @Composable
-fun ThemeCard(theme: Theme, name: String, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+fun ThemeCard(theme: Theme, name: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(4.dp),
     ) {
         ThemeThumb(theme)
@@ -259,7 +262,7 @@ fun LookSheet(look: Look, onChanged: () -> Unit, onDismiss: () -> Unit) {
             initial = look.name,
             confirm = "Save name",
             onDone = {
-                LookStore.rename(context, look.id, it)
+                LookStore.rename(context, look.id, LookStore.uniqueName(context, it, look.id))
                 onChanged()
                 renaming = false
                 onDismiss()
@@ -267,4 +270,115 @@ fun LookSheet(look: Look, onChanged: () -> Unit, onDismiss: () -> Unit) {
             onDismiss = { renaming = false },
         )
     }
+}
+
+/** Rename or delete a look without leaving the editor. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LookManageSheet(look: Look, onChanged: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var renaming by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, scrimColor = Color.Transparent) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+        ) {
+            Text(look.name, style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { renaming = true }, modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) { Text("Rename") }
+            TextButton(
+                onClick = {
+                    LookStore.delete(context, look.id)
+                    onChanged()
+                    onDismiss()
+                },
+                modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
+            ) { Text("Delete this look", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (renaming) {
+        NameSheet(
+            title = "Rename look",
+            initial = look.name,
+            confirm = "Save name",
+            onDone = {
+                LookStore.rename(context, look.id, LookStore.uniqueName(context, it, look.id))
+                onChanged()
+                renaming = false
+                onDismiss()
+            },
+            onDismiss = { renaming = false },
+        )
+    }
+}
+
+/**
+ * Saving the current design as a look. If the same design is already saved it says so; if the design
+ * came from a saved look and was changed, it offers to update that look or save a new one.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SaveLookSheet(theme: Theme, appliedId: String?, suggestedName: String, onSaved: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clean = theme.copy(faces = emptyMap())
+    val identical = remember { LookStore.findIdentical(context, clean) }
+    val applied = remember { appliedId?.let { id -> LookStore.all(context).firstOrNull { it.id == id } } }
+    var naming by remember { mutableStateOf(false) }
+
+    fun save(name: String) {
+        if (LookStore.add(context, LookStore.uniqueName(context, name), clean) == null) {
+            android.widget.Toast.makeText(context, "You have saved the most looks possible. Delete one first.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        onSaved()
+    }
+
+    if (identical != null && !naming) {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, scrimColor = Color.Transparent) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+                Text("Already saved", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "This look is already saved as \"${identical.name}\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Button(onClick = onDismiss, modifier = Modifier.padding(top = 16.dp).fillMaxWidth()) { Text("OK") }
+                TextButton(onClick = { naming = true }, modifier = Modifier.padding(top = 4.dp).fillMaxWidth()) { Text("Save another copy") }
+            }
+        }
+        return
+    }
+    if (applied != null && !naming) {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, scrimColor = Color.Transparent) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+                Text("Save this look", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "You started from \"${applied.name}\" and changed it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Button(
+                    onClick = {
+                        LookStore.update(context, applied.id, clean)
+                        onSaved()
+                    },
+                    modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
+                ) { Text("Update \"${applied.name}\"") }
+                OutlinedButton(onClick = { naming = true }, modifier = Modifier.padding(top = 4.dp).fillMaxWidth()) { Text("Save as a new look") }
+                TextButton(onClick = onDismiss, modifier = Modifier.padding(top = 4.dp).fillMaxWidth()) { Text("Cancel") }
+            }
+        }
+        return
+    }
+    NameSheet(
+        title = "Save this look",
+        initial = suggestedName,
+        confirm = "Save look",
+        onDone = { save(it) },
+        onDismiss = onDismiss,
+    )
 }

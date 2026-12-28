@@ -110,7 +110,7 @@ private val ThemeSaver: Saver<Theme, String> = Saver(
 
 private val SHAPE_LABELS = listOf("Widget size", "Square", "Wide", "Tall")
 private val BACKDROP_LABELS = listOf("Dark", "Light", "Wallpaper")
-private val TAB_TITLES = listOf("Faces", "Style", "Extras", "Backdrop", "Behavior")
+private val TAB_TITLES = listOf("Faces", "Style", "Elements", "Backdrop", "Behavior")
 private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Add, Icons.Filled.Home, Icons.Filled.Settings)
 
 /**
@@ -135,6 +135,8 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     val entry = remember { HashMap<String, Clock>().apply { putAll(baselines) } }
     var pendingFace by remember { mutableStateOf<Pair<FaceInfo, String>?>(null) }
     var showSaveLook by remember { mutableStateOf(false) }
+    var appliedLookId by rememberSaveable { mutableStateOf("") }
+    var looksRevision by remember { mutableStateOf(0) }
 
     // Bottom sheets open below the preview, so the whole widget stays visible.
     val density = LocalDensity.current
@@ -280,14 +282,16 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
             ) {
-                SizeNote(report, isWideFace(theme) && widgetDp.second > widgetDp.first * 0.8f)
+                HintStack(previewHints(report, theme, widgetDp))
                 when (tab) {
                     0 -> FacesTab(
                         theme, light,
                         onPick = { f, v -> pickFace(f, v) },
+                        looksRevision = looksRevision,
                         onSaveLook = { showSaveLook = true },
                         onApplyLook = { look ->
                             theme = look.theme.copy(faces = theme.faces)
+                            appliedLookId = look.id
                         },
                         onReset = {
                             val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
@@ -304,7 +308,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                         },
                     )
                     1 -> StyleTab(theme) { theme = it }
-                    2 -> ExtrasTab(theme, report.hiddenElements) { theme = it }
+                    2 -> ExtrasTab(theme, report.hiddenElements, shrinkHint(report, theme)) { theme = it }
                     3 -> ContainerTab(theme) { theme = it }
                     else -> BehaviorTab(
                         theme = theme,
@@ -322,15 +326,12 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     }
 
     if (showSaveLook) {
-        val lookContext = LocalContext.current
-        NameSheet(
-            title = "Save this look",
-            initial = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }?.label ?: "My look",
-            confirm = "Save look",
-            onDone = {
-                if (LookStore.add(lookContext, it, theme.copy(faces = emptyMap())) == null) {
-                    android.widget.Toast.makeText(lookContext, "You have saved the most looks possible. Delete one first.", android.widget.Toast.LENGTH_LONG).show()
-                }
+        SaveLookSheet(
+            theme = theme,
+            appliedId = appliedLookId.ifEmpty { null },
+            suggestedName = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }?.label ?: "My look",
+            onSaved = {
+                looksRevision++
                 showSaveLook = false
             },
             onDismiss = { showSaveLook = false },
@@ -397,36 +398,6 @@ internal fun isWideFace(theme: Theme): Boolean = theme.clock.face in WIDE_FACES
 
 private val WIDE_FACES = setOf("segment", "dot-matrix", "halftone-digital", "flip")
 
-/** A note under the preview when something is hidden at this size or the text is very small. */
-@Composable
-private fun SizeNote(report: ClockRenderer.Report, tallWide: Boolean = false) {
-    val smallest = report.smallestTextDp
-    val tiny = smallest != null && smallest < 9f
-    if (report.hiddenElements.isEmpty() && !report.ampmHidden && !tiny && !tallWide) return
-    val parts = ArrayList<String>()
-    if (report.hiddenElements.isNotEmpty()) parts += "${report.hiddenElements.size} extra(s) are hidden because the widget is too small for them"
-    if (report.ampmHidden) parts += "AM / PM has no room"
-    if (tiny) parts += "the smallest text is only about ${smallest!!.toInt()} dp tall and will be hard to read"
-    val message = if (parts.isEmpty()) {
-        ""
-    } else {
-        parts.joinToString("; ").replaceFirstChar { it.uppercase() } + ". Try a bigger widget, a larger size, or fewer extras."
-    }
-    val tip = "This clock is designed for a wide, short widget, so the hours and minutes are stacked in a tall one. " +
-        "For one row, press and hold the widget on your home screen and drag its top or bottom edge to make it shorter."
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-    ) {
-        Text(
-            if (tallWide) (if (message.isEmpty()) tip else "$message $tip") else message,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.padding(12.dp),
-        )
-    }
-}
 
 /** Cuts the status bar and the dock off a phone-shaped screenshot so only the wallpaper area is left. */
 private fun trimSystemBars(src: Bitmap): Bitmap {
@@ -601,22 +572,26 @@ private fun FacesTab(
     theme: Theme,
     light: Boolean,
     onPick: (FaceInfo, String) -> Unit,
+    looksRevision: Int,
     onSaveLook: () -> Unit,
     onApplyLook: (Look) -> Unit,
     onReset: () -> Unit,
 ) {
     val context = LocalContext.current
-    val looks = remember { LookStore.all(context) }
+    var looksVersion by remember { mutableStateOf(0) }
+    val looks = remember(looksVersion, looksRevision) { LookStore.all(context) }
+    var managing by remember { mutableStateOf<Look?>(null) }
+    managing?.let { LookManageSheet(it, onChanged = { looksVersion++ }, onDismiss = { managing = null }) }
     val renderer = remember { ClockRenderer() }
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
     if (looks.isNotEmpty()) {
-        SettingsCard("My Looks", subtitle = "Tap one to use it on this widget. You can still change it before saving.") {
+        SettingsCard("My Looks", subtitle = "Tap one to use it on this widget. Press and hold one to rename or delete it.") {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                for (look in looks) ThemeCard(look.theme, look.name) { onApplyLook(look) }
+                for (look in looks) ThemeCard(look.theme, look.name, onLongClick = { managing = look }) { onApplyLook(look) }
             }
         }
     }
@@ -1383,10 +1358,10 @@ private fun BehaviorTab(
         )
     }
 
-    SettingsCard("Extras and the clock") {
+    SettingsCard("Elements and the clock") {
         SwitchRow(
             title = "Keep the clock centered",
-            subtitle = "Extras make room on both sides, so the clock never moves off the middle. Turn off to let it shift.",
+            subtitle = "Elements on the left or right make room on both sides, so the clock never moves sideways. Turn off to let it shift.",
             checked = behavior.keepCentered,
             onChecked = { onChange(theme.copy(behavior = behavior.copy(keepCentered = it))) },
         )

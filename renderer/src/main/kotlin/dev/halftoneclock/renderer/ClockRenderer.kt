@@ -78,7 +78,19 @@ class ClockRenderer {
      * What a drawing at this size leaves out or makes tiny, so the editor can say so.
      * Elements and AM/PM that do not fit are hidden; text under about 9 dp is hard to read.
      */
-    class Report(val hiddenElements: List<dev.halftoneclock.settings.Element>, val ampmHidden: Boolean, val smallestTextDp: Float?)
+    class Report(
+        val hiddenElements: List<dev.halftoneclock.settings.Element>,
+        val ampmHidden: Boolean,
+        val smallestTextDp: Float?,
+        /** How much smaller the clock is than it would be with no elements, from 0 to 1. */
+        val shrink: Float = 0f,
+        /** The element whose removal would give the clock the most room, when the shrink is noticeable. */
+        val costliest: dev.halftoneclock.settings.Element? = null,
+    )
+
+    /** The visible width of the clock when it is drawn in [area]: its own bounds, or the dial diameter. */
+    private fun clockSize(theme: Theme, face: FaceRenderer, area: RectF, env: RenderEnv): Float =
+        (face.textBounds(area, theme, env)?.width() ?: min(area.width(), area.height())).coerceAtLeast(1f)
 
     @Synchronized
     fun report(saved: Theme, widthPx: Int, heightPx: Int, env: RenderEnv = RenderEnv()): Report {
@@ -88,7 +100,26 @@ class ClockRenderer {
         for (item in plan.info.items) sizes += item.px * item.scale
         plan.badge?.let { sizes += it.textH }
         val smallest = sizes.minOrNull()?.let { it / env.density }
-        return Report(plan.info.hidden, plan.ampmWanted && plan.badge == null, smallest)
+        var shrink = 0f
+        var costliest: dev.halftoneclock.settings.Element? = null
+        if (theme.elements.isNotEmpty()) {
+            val full = faceArea(theme, widthPx.coerceIn(1, MAX_SIDE), heightPx.coerceIn(1, MAX_SIDE))
+            val alone = clockSize(theme, plan.face, full, env)
+            val withElements = clockSize(theme, plan.face, plan.info.clockArea, env)
+            shrink = (1f - withElements / alone).coerceIn(0f, 1f)
+            if (shrink >= HintWording.NOTICEABLE_SHRINK) {
+                var best = withElements
+                for (item in plan.info.items.map { it.element }.distinct()) {
+                    val without = theme.copy(elements = theme.elements.filter { it != item })
+                    val size = clockSize(without, plan.face, InfoElements.layout(without, full, env).clockArea, env)
+                    if (size > best * 1.03f) {
+                        best = size
+                        costliest = item
+                    }
+                }
+            }
+        }
+        return Report(plan.info.hidden, plan.ampmWanted && plan.badge == null, smallest, shrink, costliest)
     }
 
     private fun staticLayer(theme: Theme, w: Int, h: Int, face: FaceRenderer, area: RectF, env: RenderEnv): Bitmap {

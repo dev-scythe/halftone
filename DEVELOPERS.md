@@ -205,7 +205,7 @@ Gate checklist: build passes; check Square/Wide/Tall for AM/PM on dot matrix, ha
 - AM/PM on dot faces uses hand-drawn 5x7 pixel letters (`InfoElements.pixelGlyph`) at whole-dot multiples; the segment face draws it in real 7-segment shapes (`segmentsBadge`, `ampmStyle = "segments"`). Flip, Rings and text faces still use the clock font.
 - Rings: the time stays centered, the mark hangs on its right shoulder, the time shrinks symmetrically (two-pass fit).
 - Marker shrinks through five sizes before being hidden; the editor shows a chip on the preview when it is.
-- `Behavior.keepCentered` (default on): extras reserve room on both sides. Side battery is vertical (`Item.vertical`, `Item.px`).
+- `Behavior.keepCentered` (default on): elements on the left or right reserve room on both sides (rows above and below do not, since 4.2.4). Side battery is vertical (`Item.vertical`, `Item.px`).
 - "Line art" face renamed Minimal (id stays `line-art`, variants Classic/Sparse); new options `outline`, `dialFill`, `markerOffset`.
 - Editor: Reset this face, Customized label, wide-face hint (editor preview and Your widgets).
 
@@ -222,3 +222,13 @@ Gate: build passes; on a 12 hour clock check AM/PM on dot matrix, halftone digit
 - The Box tab is now Backdrop. New launcher icon: a halftone dial with hands (generated vector).
 
 Gate: build passes; Row spacing slider on Halftone digital with Bebas Neue, Oswald and Anton in a square widget (rows never touch); AM/PM clear of the digits on every face; Pixel shift on and the clock moves a hair after ten minutes; save a look, apply it from Home and from the Faces tab; add a new widget and see Start from; Duplicate and Rename on Your widgets; new icon.
+
+## Milestone 4.2.4 (hint cards, Elements, looks cleanup)
+
+- Keep centered now mirrors only the left/right reserve; rows above and below take only what they need (`InfoElements.place`).
+- `ClockRenderer.Report` has `shrink` (share of clock width lost compared with no elements, measured on `textBounds` or dial diameter) and `costliest` (the element whose removal frees the most room, tested only when shrink is 10% or more). Wording lives in `HintWording` (renderer, unit tested).
+- `ui/Hints.kt`: `Hint`, `HintCard` (icon top right, tap opens `HintSheet`), `previewHints` (hidden, AM/PM, tiny text, tall widget) shown under the preview and on Your widgets cards, `shrinkHint` shown at the top of the Elements tab. Notes become warnings at 40% shrink. Folding, tab dots, Fit better arrive in 4.2.5.
+- The Extras tab is now Elements (tab title, card titles, README). Code names such as `ExtrasTab` are unchanged.
+- Looks: `LookStore.findIdentical/uniqueName/update`, `SaveLookSheet` (already saved, update the look you started from, or save new), `LookManageSheet` (long press in the Faces tab).
+
+Gate: build passes; add a battery on the left and a date below: the clock stays centered sideways and keeps its room vertically; with only a row below the clock fills the top; the Elements tab hint shows the percentage and changes when the widget size changes; hint cards open a sheet; Your widgets cards show the same cards; saving an identical look says so; clashing names get a number; long press renames and deletes looks.

@@ -62,6 +62,30 @@ object LookStore {
         write(context, all(context).filter { it.id != id })
     }
 
+    /** A saved look with exactly these settings, if there is one. Remembered faces are not compared. */
+    fun findIdentical(context: Context, theme: Theme): Look? {
+        val key = ThemeCodec.encode(theme.copy(faces = emptyMap()))
+        return all(context).firstOrNull { ThemeCodec.encode(it.theme.copy(faces = emptyMap())) == key }
+    }
+
+    /** [name] if it is free, otherwise "name 2", "name 3" and so on. */
+    fun uniqueName(context: Context, name: String, exceptId: String? = null): String {
+        val base = cleanName(name)
+        val taken = all(context).filter { it.id != exceptId }.map { it.name.lowercase() }.toSet()
+        if (base.lowercase() !in taken) return base
+        var n = 2
+        while (true) {
+            val candidate = "${base.take(MAX_NAME - 3)} $n"
+            if (candidate.lowercase() !in taken) return candidate
+            n++
+        }
+    }
+
+    @Synchronized
+    fun update(context: Context, id: String, theme: Theme) {
+        write(context, all(context).map { if (it.id == id) Look(it.id, it.name, theme) else it })
+    }
+
     private fun cleanName(name: String): String = name.trim().take(MAX_NAME).ifEmpty { "My look" }
 
     private fun write(context: Context, looks: List<Look>) {

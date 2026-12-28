@@ -223,8 +223,6 @@ private fun YourWidgets(tick: Long) {
         val report = remember(id, tick) { renderer.report(theme, pxW, pxH, env) }
         val widgetName = remember(id, nameTick) { WidgetNames.get(context, id) ?: "Widget ${index + 1}" }
         val share = (w * h / screenArea * 100f).toInt().coerceIn(1, 100)
-        val smallest = report.smallestTextDp
-        val warning = report.hiddenElements.isNotEmpty() || report.ampmHidden || (smallest != null && smallest < 9f)
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -253,19 +251,8 @@ private fun YourWidgets(tick: Long) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                if (warning) {
-                    Text(
-                        "Something is hidden or very small at this size.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (isWideFace(theme) && h > w * 0.8f) {
-                    Text(
-                        "This clock is made for a wide, short widget, so it is stacked in a tall one. Press and hold the widget, then drag its top or bottom edge to make it shorter for a single row.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                Column(modifier = Modifier.padding(top = 8.dp)) {
+                    HintStack(previewHints(report, theme, w to h) + listOfNotNull(shrinkHint(report, theme)?.takeIf { report.shrink >= dev.halftoneclock.renderer.HintWording.NOTICEABLE_SHRINK }))
                 }
                 OutlinedButton(
                     onClick = {

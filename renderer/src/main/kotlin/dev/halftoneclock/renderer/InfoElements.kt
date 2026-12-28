@@ -204,9 +204,8 @@ internal object InfoElements {
         var leftReserve = if (left.isEmpty()) 0f else leftSize[0] + gap * 2f
         var rightReserve = if (right.isEmpty()) 0f else rightSize[0] + gap * 2f
         if (keepCentered) {
-            // Mirror the room taken on one side, so the clock stays exactly in the middle.
-            topReserve = max(topReserve, bottomReserve)
-            bottomReserve = topReserve
+            // Mirror the room taken on the left or right, so the clock stays exactly in the middle
+            // sideways. Rows above and below only take what they need, so the clock keeps its room.
             leftReserve = max(leftReserve, rightReserve)
             rightReserve = leftReserve
         }
