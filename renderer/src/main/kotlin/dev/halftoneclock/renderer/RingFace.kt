@@ -224,11 +224,9 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         val boxH = g.size * (if (lines == 2) 0.17f else if (lines == 1) 0.2f else 0.22f)
         fitter.fit("00:00", RectF(0f, 0f, boxW, boxH))
         if (mark != null) {
-            // The time stays exactly centered. The mark hangs on its right shoulder, so the time
-            // gives up the same room on both sides: fit once, measure the mark, fit again narrower.
-            datePaint.textSize = textPaint.textSize * 0.3f
-            val reserve = datePaint.measureText(mark) + textPaint.textSize * 0.08f
-            fitter.fit("00:00", RectF(0f, 0f, max(boxW * 0.4f, boxW - 2f * reserve), boxH))
+            // The time stays exactly centered and gives up only a little size (8%), because the mark
+            // hangs on its right shoulder and may use the free margin inside the ring.
+            fitter.fit("00:00", RectF(0f, 0f, boxW * 0.92f, boxH))
         }
         val textSize = textPaint.textSize
 
@@ -237,9 +235,18 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
         if (mark != null) {
             val timeWidth = textPaint.measureText(text)
-            datePaint.textSize = textSize * 0.3f
-            val markWidth = datePaint.measureText(mark)
-            val markCx = g.cx + timeWidth / 2f + textSize * 0.08f + markWidth / 2f
+            val spacing = textSize * 0.05f
+            var markSize = textSize * 0.28f
+            datePaint.textSize = markSize
+            var markWidth = datePaint.measureText(mark)
+            // Shrink the mark itself, never the clock further, if it would touch the ring.
+            val room = clearR * 0.97f - (timeWidth / 2f + spacing)
+            if (markWidth > room && room > 0f) {
+                markSize *= room / markWidth
+                datePaint.textSize = markSize
+                markWidth = datePaint.measureText(mark)
+            }
+            val markCx = g.cx + timeWidth / 2f + spacing + markWidth / 2f
             dateFitter.drawCentered(canvas, mark, markCx, timeY - textSize * 0.25f, clock.textColor.toArgb(0.75f))
         }
 

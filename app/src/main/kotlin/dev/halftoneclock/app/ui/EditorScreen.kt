@@ -1178,7 +1178,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     onChecked = { onChange(theme.copy(clock = clock.copy(showDate = it))) },
                 )
                 if ("ringLines" in caps && clock.showDate) {
-                    val lineOptions = listOf("none" to "Nothing", "weekday" to "Weekday", "date" to "Date", "ampm" to "AM / PM")
+                    val lineOptions = listOf("none" to "Nothing", "weekday" to "Weekday", "date" to "Date")
                     Text("Line above the time", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
                     ChipRow(
                         options = lineOptions,
