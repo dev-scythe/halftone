@@ -125,6 +125,10 @@ data class FaceOptions(
     val gradient: Float = 0.6f,
     /** Segment display: the colon between hours and minutes: "auto" (hidden when the sizes differ), "always" or "never". */
     val colonMode: String = "auto",
+    /** Draw the thin outline circle of the Minimal analog face. */
+    val outline: Boolean = true,
+    /** Moves the markers on the Minimal analog face: positive outward, negative inward, fraction of the clock size. */
+    val markerOffset: Float = 0f,
     /** Halftone digital, faint dots behind the digits: "all", "fade" (toward the edges), "text" (around the digits) or "off". */
     val bgDots: String = "all",
 )
@@ -176,6 +180,8 @@ data class Clock(
     val lineBelow: String = "date",
     /** Color of the minutes on the digital faces; null uses the same color as the hours. */
     val minuteColor: ColorSpec? = null,
+    /** A solid color behind the dial of the Minimal analog face, null for none. */
+    val dialFill: ColorSpec? = null,
     /** Swaps light ink for dark ink on a light wallpaper (only when there is no container). */
     val autoContrast: Boolean = true,
     /** Uses the Material You colors of the wallpaper on Android 12 and later. */
@@ -199,6 +205,8 @@ data class Behavior(
     val seconds: Seconds = Seconds(),
     /** What to do with unsaved changes when the face is switched: "ask", "keep" or "discard". */
     val faceSwitch: String = "ask",
+    /** Keep the clock in the middle: extras reserve room on both sides, not only on the side they sit on. */
+    val keepCentered: Boolean = true,
 )
 
 /** The small AM or PM marker next to the digits of text-based faces. */

@@ -91,7 +91,7 @@ internal class SegmentFace(private val variant: String) : FaceRenderer {
         else -> kotlin.math.abs(minuteScale - 1f) < 0.02f
     }
 
-    override val ampmStyle: String get() = "dots"
+    override val ampmStyle: String get() = "segments"
 
     override fun ampmDotShape(theme: Theme): String = "square"
 

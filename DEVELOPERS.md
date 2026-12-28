@@ -199,3 +199,14 @@ Gate checklist: build passes; check Square/Wide/Tall for AM/PM on dot matrix, ha
 - `Theme.faces` remembers the other faces used in a widget (max 12). `Behavior.faceSwitch` is ask, keep or discard. The editor keeps `baselines` (as last saved) and `entry` (as entered this session); leaving a face with unsaved changes asks via `FaceSwitchSheet`. Nothing reaches the widget before Save.
 - Bottom sheets are limited to the space below the preview (`LocalSheetHeight`).
 - Face thumbnails use each variant's own defaults plus the current colors and font.
+
+## Milestone 4.2.2 (AM/PM redesign, centered clock, Minimal face)
+
+- AM/PM on dot faces uses hand-drawn 5x7 pixel letters (`InfoElements.pixelGlyph`) at whole-dot multiples; the segment face draws it in real 7-segment shapes (`segmentsBadge`, `ampmStyle = "segments"`). Flip, Rings and text faces still use the clock font.
+- Rings: the time stays centered, the mark hangs on its right shoulder, the time shrinks symmetrically (two-pass fit).
+- Marker shrinks through five sizes before being hidden; the editor shows a chip on the preview when it is.
+- `Behavior.keepCentered` (default on): extras reserve room on both sides. Side battery is vertical (`Item.vertical`, `Item.px`).
+- "Line art" face renamed Minimal (id stays `line-art`, variants Classic/Sparse); new options `outline`, `dialFill`, `markerOffset`.
+- Editor: Reset this face, Customized label, wide-face hint (editor preview and Your widgets).
+
+Gate: build passes; on a 12 hour clock check AM/PM on dot matrix, halftone digital, 7-segment (LCD and plain), flip, Rings; side battery stands up and the clock stays centered; Minimal outline/background/marker distance; AM/PM chip appears at tiny sizes.

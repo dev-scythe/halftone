@@ -251,6 +251,13 @@ private fun YourWidgets(tick: Long) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (isWideFace(theme) && h > w * 0.8f) {
+                    Text(
+                        "This face is wide. Press and hold the widget, then drag its top or bottom handle to make it shorter.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 OutlinedButton(
                     onClick = {
                         context.startActivity(

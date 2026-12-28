@@ -212,6 +212,11 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            val reporter0 = remember { ClockRenderer() }
+            val (rw0, rh0) = previewDp(shapeIndex, widgetDp)
+            val report0 = remember(theme, rw0, rh0, light) {
+                reporter0.report(theme, rw0 * 2, rh0 * 2, RenderEnvFactory.create(context, light, 2f))
+            }
             PreviewPane(
                 theme = theme,
                 shapeIndex = shapeIndex,
@@ -224,6 +229,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 onCycleShape = { shapeIndex = (shapeIndex + 1) % SHAPE_LABELS.size },
                 onCycleBackdrop = { backdrop = (backdrop + 1) % BACKDROP_LABELS.size },
                 onPickImage = pickImage,
+                note = previewNote(report0, theme, widgetDp),
             )
 
             Row(
@@ -262,11 +268,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 }
             }
 
-            val reporter = remember { ClockRenderer() }
-            val (rw, rh) = previewDp(shapeIndex, widgetDp)
-            val report = remember(theme, rw, rh, light) {
-                reporter.report(theme, rw * 2, rh * 2, RenderEnvFactory.create(context, light, 2f))
-            }
+            val report = report0
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -277,7 +279,23 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
             ) {
                 SizeNote(report)
                 when (tab) {
-                    0 -> FacesTab(theme, light) { f, v -> pickFace(f, v) }
+                    0 -> FacesTab(
+                        theme, light,
+                        onPick = { f, v -> pickFace(f, v) },
+                        onReset = {
+                            val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
+                            if (face != null) {
+                                val c = theme.clock
+                                val fresh = face.onSelect(Clock(face = face.id, variant = c.variant))
+                                theme = theme.copy(
+                                    clock = fresh.copy(
+                                        dotColor = c.dotColor, markerColor = c.markerColor,
+                                        textColor = c.textColor, font = c.font,
+                                    ),
+                                )
+                            }
+                        },
+                    )
                     1 -> StyleTab(theme) { theme = it }
                     2 -> ExtrasTab(theme, report.hiddenElements) { theme = it }
                     3 -> ContainerTab(theme) { theme = it }
@@ -347,6 +365,20 @@ private fun previewDp(shapeIndex: Int, widgetDp: Pair<Int, Int>): Pair<Int, Int>
     else -> widgetDp.first.coerceAtLeast(40) to widgetDp.second.coerceAtLeast(40)
 }
 
+/** A short warning drawn on the preview itself when AM / PM cannot be shown, or the widget is much taller than a wide face. */
+private fun previewNote(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int, Int>): String? {
+    if (report.ampmHidden) return "AM / PM has no room. Make the widget bigger or the clock smaller."
+    if (isWideFace(theme) && widgetDp.second > widgetDp.first * 0.8f) {
+        return "This face is wide. Make the widget shorter for the best fit."
+    }
+    return null
+}
+
+/** Faces that are much wider than tall; they leave empty bands in a tall widget. */
+internal fun isWideFace(theme: Theme): Boolean = theme.clock.face in WIDE_FACES
+
+private val WIDE_FACES = setOf("segment", "dot-matrix", "halftone-digital", "flip")
+
 /** A note under the preview when something is hidden at this size or the text is very small. */
 @Composable
 private fun SizeNote(report: ClockRenderer.Report) {
@@ -393,6 +425,7 @@ private fun PreviewPane(
     onCycleShape: () -> Unit,
     onCycleBackdrop: () -> Unit,
     onPickImage: () -> Unit,
+    note: String? = null,
 ) {
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
@@ -505,6 +538,18 @@ private fun PreviewPane(
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
+        if (note != null) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 50.dp, start = 16.dp, end = 16.dp)
+                    .background(Color(0xCCB3261E), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -527,13 +572,24 @@ private fun PreviewPane(
 // ---------------------------------------------------------------- faces
 
 @Composable
-private fun FacesTab(theme: Theme, light: Boolean, onPick: (FaceInfo, String) -> Unit) {
+private fun FacesTab(theme: Theme, light: Boolean, onPick: (FaceInfo, String) -> Unit, onReset: () -> Unit) {
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
+    OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Text("Reset this face to its defaults")
+    }
     for (face in FaceRegistry.faces) {
-        SettingsCard(face.label, subtitle = if (face.kind == "analog") "Analog" else "Digital") {
+        val customized = face.id in theme.faces || (theme.clock.face == face.id && run {
+            val c = theme.clock
+            val plain = face.onSelect(Clock(face = face.id, variant = c.variant)).copy(
+                dotColor = c.dotColor, markerColor = c.markerColor, textColor = c.textColor, font = c.font,
+            )
+            plain != c
+        })
+        val kind = if (face.kind == "analog") "Analog" else "Digital"
+        SettingsCard(face.label, subtitle = if (customized) "$kind  \u2022  Customized" else kind) {
             for (pair in face.variants.chunked(2)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -783,6 +839,51 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
+        }
+    }
+
+    if ("outline" in caps || "dialFill" in caps || "markerOffset" in caps) {
+        SettingsCard("Dial", subtitle = "The circle and background of the Minimal face.") {
+            if ("outline" in caps) {
+                SwitchRow(
+                    title = "Outline circle",
+                    checked = clock.options.outline,
+                    onChecked = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(outline = it)))) },
+                )
+            }
+            if ("dialFill" in caps) {
+                val fill = clock.dialFill
+                SwitchRow(
+                    title = "Solid background",
+                    subtitle = "A filled disc behind the hands.",
+                    checked = fill != null,
+                    onChecked = {
+                        onChange(theme.copy(clock = clock.copy(dialFill = if (it) ColorSpec("#1E1E1E", 0.85f) else null)))
+                    },
+                )
+                if (fill != null) {
+                    ColorRowSheet(
+                        label = "Background color",
+                        hint = "Fills the circle of the dial",
+                        color = fill,
+                        showAlpha = true,
+                        onChange = { onChange(theme.copy(clock = clock.copy(dialFill = it))) },
+                    )
+                }
+            }
+            if ("markerOffset" in caps) {
+                LabeledSlider(
+                    "Marker distance", clock.options.markerOffset, -0.15f..0.05f,
+                    "%+.0f%%".format(clock.options.markerOffset * 100f), default = 0f,
+                ) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(markerOffset = it))))
+                }
+                Text(
+                    "Positive moves the markers outward, negative moves them toward the center.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 
@@ -1216,6 +1317,15 @@ private fun BehaviorTab(
             options = listOf("ask" to "Ask me", "keep" to "Always keep", "discard" to "Always discard"),
             selected = behavior.faceSwitch,
             onSelect = { onChange(theme.copy(behavior = behavior.copy(faceSwitch = it))) },
+        )
+    }
+
+    SettingsCard("Extras and the clock") {
+        SwitchRow(
+            title = "Keep the clock centered",
+            subtitle = "Extras make room on both sides, so the clock never moves off the middle. Turn off to let it shift.",
+            checked = behavior.keepCentered,
+            onChecked = { onChange(theme.copy(behavior = behavior.copy(keepCentered = it))) },
         )
     }
 

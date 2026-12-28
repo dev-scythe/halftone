@@ -184,13 +184,13 @@ object FaceRegistry {
         ),
         FaceInfo(
             id = "line-art",
-            label = "Line art",
+            label = "Minimal",
             kind = "analog",
             variants = listOf(
                 VariantInfo("classic", "Classic"),
-                VariantInfo("minimal", "Minimal"),
+                VariantInfo("minimal", "Sparse"),
             ),
-            capabilities = setOf("hands", "markers", "font"),
+            capabilities = setOf("hands", "markers", "font", "outline", "markerOffset", "dialFill"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Outer ring", "The thin circle around the dial"),
                 ColorRoleInfo("markers", "Ticks and numbers", "Tick marks and hour numbers"),

@@ -124,10 +124,12 @@ object ThemeCodec {
             minuteScale = clamp(c.options.minuteScale, 0.5f, 1.5f),
             gradient = clamp(c.options.gradient, 0f, 1f),
             colonMode = if (c.options.colonMode in colonModes) c.options.colonMode else "auto",
+            markerOffset = clamp(c.options.markerOffset, -0.15f, 0.05f),
         ),
         lineAbove = if (c.lineAbove in ringLines) c.lineAbove else "weekday",
         lineBelow = if (c.lineBelow in ringLines) c.lineBelow else "date",
         minuteColor = c.minuteColor?.let { clampColor(it) },
+        dialFill = c.dialFill?.let { clampColor(it) },
         ampm = c.ampm.copy(
             position = ampmPosition(c.ampm.position),
             font = if (c.ampm.font == "default" || fontIdPattern.matches(c.ampm.font)) c.ampm.font else "default",

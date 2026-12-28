@@ -24,15 +24,22 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
         val cy = area.centerY()
         val outer = size * 0.47f
 
+        val mo = size * clock.options.markerOffset
+        val fillColor = clock.dialFill
+        if (fillColor != null) {
+            paint.style = Paint.Style.FILL
+            paint.color = fillColor.toArgb()
+            canvas.drawCircle(cx, cy, outer, paint)
+        }
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeWidth = size * 0.006f
         paint.color = clock.dotColor.toArgb()
-        canvas.drawCircle(cx, cy, outer, paint)
+        if (clock.options.outline) canvas.drawCircle(cx, cy, outer, paint)
 
         val parts = AnalogParts(theme)
         if (variant == "minimal") {
-            parts.drawMarkers(canvas, cx, cy, size, outer * 0.8f)
+            parts.drawMarkers(canvas, cx, cy, size, outer * 0.8f + mo)
             return
         }
 
@@ -41,7 +48,7 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
             "dots" -> {
                 // Sixty round dots on one circle: small at the minutes, larger at the hours.
                 paint.style = Paint.Style.FILL
-                val ring = outer - size * 0.03f
+                val ring = outer - size * 0.03f + mo
                 for (k in 0 until 60) {
                     val hour = k % 5 == 0
                     val quarter = k % 15 == 0
@@ -62,17 +69,17 @@ internal class LineArtAnalogFace(private val variant: String) : FaceRenderer {
                     paint.strokeWidth = size * if (hour) 0.01f else 0.005f
                     paint.color = clock.markerColor.toArgb(if (hour) 1f else 0.6f)
                     canvas.drawLine(
-                        cx + (outer - size * 0.012f) * sinDeg(deg),
-                        cy - (outer - size * 0.012f) * cosDeg(deg),
-                        cx + (outer - size * 0.012f - len) * sinDeg(deg),
-                        cy - (outer - size * 0.012f - len) * cosDeg(deg),
+                        cx + (outer + mo - size * 0.012f) * sinDeg(deg),
+                        cy - (outer + mo - size * 0.012f) * cosDeg(deg),
+                        cx + (outer + mo - size * 0.012f - len) * sinDeg(deg),
+                        cy - (outer + mo - size * 0.012f - len) * cosDeg(deg),
                         paint,
                     )
                 }
             }
         }
         paint.style = Paint.Style.FILL
-        if (clock.markerStyle == "numerals") parts.drawMarkers(canvas, cx, cy, size, outer - size * 0.066f, numeralBox = 0.07f)
+        if (clock.markerStyle == "numerals") parts.drawMarkers(canvas, cx, cy, size, outer - size * 0.066f + mo, numeralBox = 0.07f)
     }
 
     override fun drawDynamic(canvas: Canvas, area: RectF, theme: Theme, env: RenderEnv) {

@@ -71,7 +71,7 @@ class ClockRenderer {
         val theme = ThemeResolver.resolve(saved, env)
         val plan = plan(theme, widthPx.coerceIn(1, MAX_SIDE), heightPx.coerceIn(1, MAX_SIDE), env)
         val sizes = ArrayList<Float>()
-        for (item in plan.info.items) sizes += item.height * item.scale
+        for (item in plan.info.items) sizes += item.px * item.scale
         plan.badge?.let { sizes += it.textH }
         val smallest = sizes.minOrNull()?.let { it / env.density }
         return Report(plan.info.hidden, plan.ampmWanted && plan.badge == null, smallest)

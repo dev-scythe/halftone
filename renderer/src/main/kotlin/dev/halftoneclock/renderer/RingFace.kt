@@ -220,24 +220,26 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         val bottom = below.isNotBlank()
         val lines = (if (top) 1 else 0) + (if (bottom) 1 else 0)
 
-        val boxW = clearR * 2f * (if (mark != null) 0.68f else 0.78f)
+        val boxW = clearR * 2f * 0.78f
         val boxH = g.size * (if (lines == 2) 0.17f else if (lines == 1) 0.2f else 0.22f)
         fitter.fit("00:00", RectF(0f, 0f, boxW, boxH))
+        if (mark != null) {
+            // The time stays exactly centered. The mark hangs on its right shoulder, so the time
+            // gives up the same room on both sides: fit once, measure the mark, fit again narrower.
+            datePaint.textSize = textPaint.textSize * 0.3f
+            val reserve = datePaint.measureText(mark) + textPaint.textSize * 0.08f
+            fitter.fit("00:00", RectF(0f, 0f, max(boxW * 0.4f, boxW - 2f * reserve), boxH))
+        }
         val textSize = textPaint.textSize
 
         val offset = textSize * 0.8f
         val timeY = g.cy + offset * ((if (top) 1 else 0) - (if (bottom) 1 else 0)) / 2f
-        if (mark == null) {
-            fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
-        } else {
+        fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
+        if (mark != null) {
             val timeWidth = textPaint.measureText(text)
             datePaint.textSize = textSize * 0.3f
             val markWidth = datePaint.measureText(mark)
-            val spacing = textSize * 0.08f
-            val total = timeWidth + spacing + markWidth
-            val timeCx = g.cx - total / 2f + timeWidth / 2f
-            fitter.drawCentered(canvas, text, timeCx, timeY, clock.textColor.toArgb())
-            val markCx = timeCx + timeWidth / 2f + spacing + markWidth / 2f
+            val markCx = g.cx + timeWidth / 2f + textSize * 0.08f + markWidth / 2f
             dateFitter.drawCentered(canvas, mark, markCx, timeY - textSize * 0.25f, clock.textColor.toArgb(0.75f))
         }
 

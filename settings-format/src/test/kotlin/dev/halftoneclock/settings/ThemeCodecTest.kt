@@ -284,4 +284,20 @@ class ThemeCodecTest {
         assertEquals(setOf("flip"), back.faces.keys)
         assertEquals("ask", back.behavior.faceSwitch)
     }
+
+    @Test
+    fun minimalFaceOptionsAndKeepCenteredAreSanitized() {
+        val theme = Theme(
+            clock = Clock(
+                dialFill = ColorSpec("#102030", 0.5f),
+                options = FaceOptions(markerOffset = 9f, outline = false),
+            ),
+        )
+        val back = ThemeCodec.decode(ThemeCodec.encode(theme))
+        assertEquals(0.05f, back.clock.options.markerOffset)
+        assertEquals(false, back.clock.options.outline)
+        assertEquals("#102030", back.clock.dialFill?.hex)
+        assertEquals(true, back.behavior.keepCentered)
+        assertNull(ThemeCodec.decode("{}").clock.dialFill)
+    }
 }

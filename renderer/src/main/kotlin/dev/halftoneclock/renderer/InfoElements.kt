@@ -28,7 +28,7 @@ import kotlin.math.min
  */
 internal object InfoElements {
 
-    class Item(val element: Element, val text: String?, val width: Float, val height: Float, val paint: Paint) {
+    class Item(val element: Element, val text: String?, val width: Float, val height: Float, val paint: Paint, val px: Float = height, val vertical: Boolean = false) {
         var cx = 0f
         var cy = 0f
         var scale = 1f
@@ -109,6 +109,16 @@ internal object InfoElements {
             val n = batteryDots(el)
             val dot = px * if (n > 10) 0.42f else if (n > 5) 0.55f else 0.7f
             val gap = dot * 0.4f
+            if (el.slot == "left" || el.slot == "right") {
+                // Beside the clock the battery stands up: dots in a column, the percentage underneath.
+                var h = n * dot + (n - 1) * gap
+                var w = dot
+                if (el.flag) {
+                    h += gap * 2f + px
+                    w = max(w, paint.measureText("100%"))
+                }
+                return Item(el, null, w, h, paint, px, true)
+            }
             var w = n * dot + (n - 1) * gap
             if (el.flag) w += gap * 2f + paint.measureText("100%")
             return Item(el, null, w, px, paint)
@@ -130,7 +140,7 @@ internal object InfoElements {
         for (level in 0..1) {
             val use = if (level == 0) items else items.filter { it.element.slot == "above" || it.element.slot == "below" }
             if (use.isEmpty()) continue
-            val attempt = place(use, area, base)
+            val attempt = place(use, area, base, theme.behavior.keepCentered)
             if (min(attempt.clockArea.width(), attempt.clockArea.height()) >= MIN_CLOCK_SHARE * base) {
                 return Layout(attempt.clockArea, attempt.items, items.filter { it !in use }.map { it.element })
             }
@@ -138,7 +148,7 @@ internal object InfoElements {
         return Layout(area, emptyList(), items.map { it.element })
     }
 
-    private fun place(items: List<Item>, area: RectF, base: Float): Layout {
+    private fun place(items: List<Item>, area: RectF, base: Float, keepCentered: Boolean): Layout {
         val gap = base * 0.03f
         for (item in items) item.scale = 1f
 
@@ -189,10 +199,21 @@ internal object InfoElements {
         val leftSize = columnSize(left)
         val rightSize = columnSize(right)
 
-        val top = area.top + if (above.isEmpty()) 0f else aboveBlock.height + gap
-        val bottom = area.bottom - if (below.isEmpty()) 0f else belowBlock.height + gap
-        val leftEdge = area.left + if (left.isEmpty()) 0f else leftSize[0] + gap * 2f
-        val rightEdge = area.right - if (right.isEmpty()) 0f else rightSize[0] + gap * 2f
+        var topReserve = if (above.isEmpty()) 0f else aboveBlock.height + gap
+        var bottomReserve = if (below.isEmpty()) 0f else belowBlock.height + gap
+        var leftReserve = if (left.isEmpty()) 0f else leftSize[0] + gap * 2f
+        var rightReserve = if (right.isEmpty()) 0f else rightSize[0] + gap * 2f
+        if (keepCentered) {
+            // Mirror the room taken on one side, so the clock stays exactly in the middle.
+            topReserve = max(topReserve, bottomReserve)
+            bottomReserve = topReserve
+            leftReserve = max(leftReserve, rightReserve)
+            rightReserve = leftReserve
+        }
+        val top = area.top + topReserve
+        val bottom = area.bottom - bottomReserve
+        val leftEdge = area.left + leftReserve
+        val rightEdge = area.right - rightReserve
         val clock = RectF(leftEdge, top, max(rightEdge, leftEdge + 1f), max(bottom, top + 1f))
 
         fun placeBlock(block: Block, top: Float) {
@@ -234,7 +255,7 @@ internal object InfoElements {
         for (item in layout.items) {
             val el = item.element
             val color = (el.color ?: clock.textColor).toArgb()
-            val px = item.height * item.scale
+            val px = item.px * item.scale
             if (el.type == "battery") {
                 drawBattery(canvas, item, color, halo, env, fill)
                 continue
@@ -260,7 +281,7 @@ internal object InfoElements {
     private fun drawBattery(canvas: Canvas, item: Item, color: Int, halo: Int, env: RenderEnv, fill: Paint) {
         val el = item.element
         val n = batteryDots(el)
-        val px = item.height * item.scale
+        val px = item.px * item.scale
         val dot = px * if (n > 10) 0.42f else if (n > 5) 0.55f else 0.7f
         val gap = dot * 0.4f
         val percent = env.batteryPercent.coerceIn(0, 100)
@@ -271,35 +292,50 @@ internal object InfoElements {
         }
         val dotsWidth = n * dot + (n - 1) * gap
         val totalWidth = item.width * item.scale
-        var x = item.cx - totalWidth / 2f + dot / 2f
+        val totalHeight = item.height * item.scale
         val perDot = 100f / n
-        for (i in 0 until n) {
+        fun dotAt(i: Int, x: Float, y: Float) {
             val f = (percent / perDot - i).coerceIn(0f, 1f)
             val r = dot / 2f * (0.35f + 0.65f * f)
             if ((halo ushr 24) > 0) {
                 fill.color = halo
-                canvas.drawCircle(x, item.cy, r + px * 0.05f, fill)
+                canvas.drawCircle(x, y, r + px * 0.05f, fill)
             }
             fill.color = withAlphaScale(tint, 0.3f + 0.7f * f)
-            canvas.drawCircle(x, item.cy, r, fill)
+            canvas.drawCircle(x, y, r, fill)
+        }
+        fun label(textCx: Float, centerY: Float) {
+            val paint = item.paint
+            paint.textSize = px
+            val fm = paint.fontMetrics
+            val baseline = centerY - (fm.ascent + fm.descent) / 2f
+            val value = "$percent%"
+            if ((halo ushr 24) > 0) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = px * 0.16f
+                paint.color = halo
+                canvas.drawText(value, textCx, baseline, paint)
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = tint
+            canvas.drawText(value, textCx, baseline, paint)
+        }
+        if (item.vertical) {
+            // Standing up: the column fills from the bottom, the percentage sits underneath.
+            val top = item.cy - totalHeight / 2f
+            for (i in 0 until n) dotAt(i, item.cx, top + (n - 1 - i) * (dot + gap) + dot / 2f)
+            if (el.flag) label(item.cx, top + dotsWidth + gap * 2f + px / 2f)
+            return
+        }
+        var x = item.cx - totalWidth / 2f + dot / 2f
+        for (i in 0 until n) {
+            dotAt(i, x, item.cy)
             x += dot + gap
         }
         if (el.flag) {
             val paint = item.paint
             paint.textSize = px
-            val fm = paint.fontMetrics
-            val baseline = item.cy - (fm.ascent + fm.descent) / 2f
-            val label = "$percent%"
-            val textCx = item.cx - totalWidth / 2f + dotsWidth + gap * 2f + paint.measureText("100%") / 2f
-            if ((halo ushr 24) > 0) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = px * 0.16f
-                paint.color = halo
-                canvas.drawText(label, textCx, baseline, paint)
-            }
-            paint.style = Paint.Style.FILL
-            paint.color = tint
-            canvas.drawText(label, textCx, baseline, paint)
+            label(item.cx - totalWidth / 2f + dotsWidth + gap * 2f + paint.measureText("100%") / 2f, item.cy)
         }
     }
 
@@ -330,6 +366,7 @@ internal object InfoElements {
         return when (face.ampmStyle) {
             "flip" -> flipBadge(theme, area, env, face, text, base, typeface)
             "dots" -> dotsBadge(theme, area, env, face, text, base, typeface)
+            "segments" -> segmentsBadge(theme, area, env, face, text, base)
             else -> textBadge(theme, area, env, face, text, base, typeface)
         }
     }
@@ -419,25 +456,29 @@ internal object InfoElements {
 
     // ---- dots: the clock's font turned into dots on the face's own grid
 
-    /** The text drawn in [typeface] with a cap height of [rows] cells: its width in cells and which cells are lit. */
-    private fun glyphCells(label: String, rows: Int, typeface: Typeface): Pair<Int, BooleanArray> {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.typeface = typeface
-            color = 0xFFFFFFFF.toInt()
-            textSize = 100f
+    private val glyphA = listOf("01110", "10001", "10001", "11111", "10001", "10001", "10001")
+    private val glyphP = listOf("11110", "10001", "10001", "11110", "10000", "10000", "10000")
+    private val glyphM = listOf("10001", "11011", "10101", "10101", "10001", "10001", "10001")
+
+    /** "AM" or "PM" in a hand-drawn 5 by 7 pixel alphabet, every pixel [k] by [k] dots: width in dots and which dots are lit. */
+    private fun pixelGlyph(label: String, k: Int): Pair<Int, BooleanArray> {
+        val cols = 11 * k
+        val rows = 7 * k
+        val lit = BooleanArray(cols * rows)
+        for ((index, ch) in label.withIndex()) {
+            val glyph = when (ch) {
+                'A' -> glyphA
+                'P' -> glyphP
+                else -> glyphM
+            }
+            for (gy in 0 until 7) for (gx in 0 until 5) {
+                if (glyph[gy][gx] != '1') continue
+                for (dy in 0 until k) for (dx in 0 until k) {
+                    lit[(gy * k + dy) * cols + (index * 6 + gx) * k + dx] = true
+                }
+            }
         }
-        val bounds = android.graphics.Rect()
-        paint.getTextBounds("AM", 0, 2, bounds)
-        paint.textSize = 100f * rows / bounds.height().coerceAtLeast(1)
-        paint.getTextBounds(label, 0, label.length, bounds)
-        val cols = bounds.width().coerceAtLeast(3)
-        val bitmap = android.graphics.Bitmap.createBitmap(cols, rows, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawText(label, -bounds.left.toFloat(), -bounds.top.toFloat(), paint)
-        val pixels = IntArray(cols * rows)
-        bitmap.getPixels(pixels, 0, cols, 0, 0, cols, rows)
-        bitmap.recycle()
-        return cols to BooleanArray(cols * rows) { (pixels[it] ushr 24) >= 110 }
+        return cols to lit
     }
 
     private fun dotsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float, typeface: Typeface): Badge? {
@@ -449,12 +490,14 @@ internal object InfoElements {
         val mask = face.ampmMask(area, theme, env)
         val left = position.endsWith("left") || position == "beside"
 
-        for (scale in floatArrayOf(1f, 0.85f, 0.7f)) {
+        for (scale in floatArrayOf(1f, 0.85f, 0.7f, 0.55f, 0.4f)) {
             val textH = ampm.size * base * scale
             val cell = if (lattice != null && lattice[2] > 0f) lattice[2] else max(1.5f, textH / 7f)
-            val rows = max(5, Math.round(textH / cell))
-            val cells = glyphCells(text, rows, typeface)
-            val cols = max(cells.first, max(glyphCells("AM", rows, typeface).first, glyphCells("PM", rows, typeface).first))
+            // Whole multiples only, so the letters keep one-dot strokes and open counters at every size.
+            val k = max(1, Math.round(textH / (7f * cell)))
+            val rows = 7 * k
+            val cells = pixelGlyph(text, k)
+            val cols = cells.first
             val w = cols * cell
             val h = rows * cell
 
@@ -479,7 +522,7 @@ internal object InfoElements {
                 val y0 = cy - h / 2f
                 val painter = DotPainter(shape)
                 if (offAlpha > 0f) {
-                    val off = withAlphaScale(color, offAlpha)
+                    val off = withAlphaScale(color, offAlpha * 0.6f)
                     for (j in 0 until rows) for (i in 0 until cols) painter.draw(canvas, x0 + (i + 0.5f) * cell, y0 + (j + 0.5f) * cell, r, off)
                 }
                 val batch = DotBatch(cols * rows)
@@ -542,6 +585,59 @@ internal object InfoElements {
         )
     }
 
+    // ---- 7-segment letters: A and P in segments, M as two joined arches, like an LCD watch
+
+    private fun segmentsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float): Badge? {
+        val ampm = theme.clock.ampm
+        val opt = theme.clock.options
+        val gap = base * 0.03f
+        for (scale in floatArrayOf(1f, 0.85f, 0.7f, 0.55f)) {
+            val h = ampm.size * base * scale
+            val t = (h * opt.segThickness * 1.1f).coerceIn(h * 0.1f, h * 0.2f)
+            val w = h * 0.55f
+            val between = t * 1.3f
+            val totalW = 3f * w + 2f * between
+            val spot = marginSpot(area, theme, env, face, ampm.position, totalW, h, gap, false) ?: continue
+            val lit = (ampm.color ?: theme.clock.dotColor).toArgb()
+            val ghost = theme.clock.markerColor.toArgb(opt.ghost)
+            val showGhost = theme.clock.variant == "lcd"
+            val slant = opt.segSlant
+            val draw: (Canvas) -> Unit = { canvas ->
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                val first = if (text.startsWith("A")) "abcefg" else "abefg"
+                val glyphs = listOf(first, "abcef", "abcef")
+                canvas.save()
+                canvas.translate(spot.cx, spot.cy)
+                canvas.skew(-slant, 0f)
+                canvas.translate(-spot.cx, -spot.cy)
+                val x0 = spot.cx - totalW / 2f
+                val y0 = spot.cy - h / 2f
+                val half = h / 2f
+                for ((i, segs) in glyphs.withIndex()) {
+                    val gx = x0 + i * (w + between)
+                    val rects = mapOf(
+                        'a' to RectF(gx + t * 0.6f, y0, gx + w - t * 0.6f, y0 + t),
+                        'g' to RectF(gx + t * 0.6f, y0 + half - t / 2f, gx + w - t * 0.6f, y0 + half + t / 2f),
+                        'd' to RectF(gx + t * 0.6f, y0 + h - t, gx + w - t * 0.6f, y0 + h),
+                        'f' to RectF(gx, y0 + t * 0.6f, gx + t, y0 + half - t * 0.1f),
+                        'b' to RectF(gx + w - t, y0 + t * 0.6f, gx + w, y0 + half - t * 0.1f),
+                        'e' to RectF(gx, y0 + half + t * 0.1f, gx + t, y0 + h - t * 0.6f),
+                        'c' to RectF(gx + w - t, y0 + half + t * 0.1f, gx + w, y0 + h - t * 0.6f),
+                    )
+                    if (showGhost) {
+                        paint.color = ghost
+                        for (r in rects.values) canvas.drawRoundRect(r, t / 2f, t / 2f, paint)
+                    }
+                    paint.color = lit
+                    for (c in segs) rects[c]?.let { canvas.drawRoundRect(it, t / 2f, t / 2f, paint) }
+                }
+                canvas.restore()
+            }
+            return Badge(spot.faceArea, h, draw)
+        }
+        return null
+    }
+
     // ---- plain text marker (faces without dots or cards)
 
     private fun textBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float, typeface: Typeface): Badge? {
@@ -551,7 +647,7 @@ internal object InfoElements {
             this.typeface = typeface
             textAlign = Paint.Align.CENTER
         }
-        for (scale in floatArrayOf(1f, 0.85f, 0.7f)) {
+        for (scale in floatArrayOf(1f, 0.85f, 0.7f, 0.55f)) {
             val textH = ampm.size * base * scale
             paint.textSize = textH
             val w = max(paint.measureText("AM"), paint.measureText("PM"))
