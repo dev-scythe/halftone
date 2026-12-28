@@ -2,6 +2,16 @@
 
 Stylish clock widgets for your Android home screen: dotted halftone dials, segment displays, flip clocks, rings and more. Everything can be customized, and the widget stays light on your battery.
 
+## Installing the APK
+
+The app is installed from a file, not the Play Store, so your phone may show a security prompt. This is normal for apps installed this way.
+
+- **"App scan" screen:** Google Play Protect offers to scan the app. Let it finish, or tap **Scan app** and wait for the result.
+- **"Harmful app" or "Blocked by Play Protect" warning:** this can appear because the app comes from a developer Google does not know yet, not because anything is wrong. Tap **More details**, then **Install anyway**.
+- If your phone asks for permission to install from your browser or file manager, allow it for that one app only.
+
+The app has no internet access and asks for no permissions, so it cannot send anything off your phone.
+
 ## Add the widget
 
 1. Install the app and open it once.
