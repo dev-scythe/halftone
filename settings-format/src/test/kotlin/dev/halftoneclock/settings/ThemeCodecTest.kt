@@ -300,4 +300,18 @@ class ThemeCodecTest {
         assertEquals(true, back.behavior.keepCentered)
         assertNull(ThemeCodec.decode("{}").clock.dialFill)
     }
+
+    @Test
+    fun rowGapAndPixelShiftAreSanitized() {
+        val theme = Theme(
+            clock = Clock(options = FaceOptions(rowGap = 5f)),
+            behavior = Behavior(pixelShift = "wild"),
+        )
+        val back = ThemeCodec.decode(ThemeCodec.encode(theme))
+        assertEquals(0.16f, back.clock.options.rowGap)
+        assertEquals("off", back.behavior.pixelShift)
+        val ok = ThemeCodec.decode(ThemeCodec.encode(Theme(behavior = Behavior(pixelShift = "subtle"))))
+        assertEquals("subtle", ok.behavior.pixelShift)
+        assertEquals(0.06f, Theme.default().clock.options.rowGap)
+    }
 }

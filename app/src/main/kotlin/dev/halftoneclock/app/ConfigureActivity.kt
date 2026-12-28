@@ -7,7 +7,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dev.halftoneclock.app.ui.EditorScreen
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import dev.halftoneclock.app.ui.HalftoneTheme
+import dev.halftoneclock.app.ui.StartFromScreen
+import dev.halftoneclock.app.ui.ThemeStartSaver
 import dev.halftoneclock.settings.Theme
 
 /**
@@ -33,16 +39,36 @@ class ConfigureActivity : ComponentActivity() {
             return
         }
 
-        val initial: Theme = ThemeStore.load(this, widgetId)
+        val isNew = !ThemeStore.exists(this, widgetId)
+        val pending = if (isNew) PendingCopy.take(this) else null
         val widgetDp = ClockWidgetProvider.widgetSizeDp(this, AppWidgetManager.getInstance(this), widgetId)
         setContent {
             HalftoneTheme {
-                EditorScreen(
-                    initial = initial,
-                    widgetDp = widgetDp,
-                    onSave = { save(it) },
-                    onCancel = { finish() },
-                )
+                // A new widget first asks where to start from, unless "Duplicate" already chose.
+                var initial by rememberSaveable(stateSaver = ThemeStartSaver) {
+                    mutableStateOf<Theme?>(
+                        when {
+                            !isNew -> ThemeStore.load(this@ConfigureActivity, widgetId)
+                            pending != null -> pending
+                            else -> null
+                        },
+                    )
+                }
+                val start = initial
+                if (start == null) {
+                    StartFromScreen(
+                        currentWidgetId = widgetId,
+                        onPick = { initial = it },
+                        onCancel = { finish() },
+                    )
+                } else {
+                    EditorScreen(
+                        initial = start,
+                        widgetDp = widgetDp,
+                        onSave = { save(it) },
+                        onCancel = { finish() },
+                    )
+                }
             }
         }
     }

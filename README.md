@@ -28,7 +28,12 @@ The preview at the top shows your widget live. Tap **Widget size** to try other 
 - **Faces**: pick a clock face and a variant. Halftone analog, halftone digital, dot matrix, segment display (LCD or clean), flip clock, rings and Minimal (optional outline circle, solid dial background, adjustable marker distance).
 - **Style**: colors, font, dot pattern (Halftone, Sunflower, Square, Hex), fade out, hands, hour markers, digit sizes (with a colon setting and a separate minute color), and the AM / PM marker, which is drawn in the face's own style (dots, a small flip card) in one of five places around the digits without shrinking the time. When you switch faces, the editor asks whether to keep your unsaved changes to the face you are leaving; each widget remembers the faces you have used. The Rings face can show a weekday or date line above and under the time. What you see depends on the face.
 - **Extras**: pick from preview cards (sorted by Date, Time, Battery, Text) to add the date, weekday, week number, day of year, AM / PM, battery (shown as dots that grow with the charge), a second time zone, your next alarm or any text. Place each one above, below, left or right of the clock, and give it its own font, size and color. Extras hide by themselves when the widget is too small, and the editor tells you when something is hidden or too small to read. The start screen lists your widgets with a preview and a button to edit each one.
-- **Box**: an optional container behind the clock, with shape, color, gradient, outline and shadow. Off by default, so the widget is transparent.
+- **Backdrop**: an optional container behind the clock, with shape, color, gradient, outline and shadow. Off by default, so the widget is transparent.
+- **My Looks**: save a face you have customized from the Faces tab. Saved looks appear on the home screen, where you can use them on any widget, rename or delete them, and new widgets can start from them.
+- **Starting a new widget**: choose the default, a copy of one of your widgets, or a saved look.
+- **Your widgets**: give each widget a name, or press Duplicate to add another one with the same settings.
+- **Pixel shift** (Behavior): moves the clock by a tiny step every ten minutes to be kind to OLED screens. Off by default.
+- **Row spacing** (Style, Halftone digital): the gap between the hours and the minutes when they are stacked.
 - **Behavior**: tap action, 12 or 24 hour time, and wallpaper colors.
 
 ## Good to know

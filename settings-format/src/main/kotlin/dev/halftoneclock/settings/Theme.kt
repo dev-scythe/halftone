@@ -129,6 +129,8 @@ data class FaceOptions(
     val outline: Boolean = true,
     /** Moves the markers on the Minimal analog face: positive outward, negative inward, fraction of the clock size. */
     val markerOffset: Float = 0f,
+    /** Visible gap between the hour row and the minute row in stacked digital faces (share of the face height). */
+    val rowGap: Float = 0.06f,
     /** Halftone digital, faint dots behind the digits: "all", "fade" (toward the edges), "text" (around the digits) or "off". */
     val bgDots: String = "all",
 )
@@ -207,6 +209,8 @@ data class Behavior(
     val faceSwitch: String = "ask",
     /** Keep the clock in the middle: extras reserve room on both sides, not only on the side they sit on. */
     val keepCentered: Boolean = true,
+    /** Moves the whole clock by a tiny step every ten minutes to spare OLED screens: "off", "subtle" or "normal". */
+    val pixelShift: String = "off",
 )
 
 /** The small AM or PM marker next to the digits of text-based faces. */

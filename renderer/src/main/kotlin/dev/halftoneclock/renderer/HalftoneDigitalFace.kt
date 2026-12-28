@@ -58,6 +58,7 @@ internal class HalftoneDigitalFace(private val variant: String) : FaceRenderer {
             TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
             TimeFmt.minuteText(env.time),
             FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif-black", Typeface.NORMAL)),
+            gap = theme.clock.options.rowGap,
         )
         return LitMask(g.cols, g.rows, g.cell, g.ox, g.oy, BooleanArray(pixels.size) { pixels[it] >= 64 })
     }
@@ -103,6 +104,7 @@ internal class HalftoneDigitalFace(private val variant: String) : FaceRenderer {
             hour,
             minute,
             FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif-black", Typeface.NORMAL)),
+            gap = theme.clock.options.rowGap,
         )
 
         val painter = DotPainter(opt.dotShape)
@@ -149,6 +151,7 @@ internal class HalftoneDigitalFace(private val variant: String) : FaceRenderer {
                 hour,
                 minute,
                 FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif-black", Typeface.NORMAL)),
+                gap = theme.clock.options.rowGap,
                 part = 2,
             )
         } else {

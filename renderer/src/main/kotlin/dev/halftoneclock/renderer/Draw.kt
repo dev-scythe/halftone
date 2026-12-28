@@ -213,7 +213,7 @@ internal object TextMask {
      * @param part 0 draws the whole time, 1 only the hours (and the colon), 2 only the minutes. The text
      * is placed exactly where it is in the whole time, so the two parts can be coloured separately.
      */
-    fun build(grid: CellGrid, stacked: Boolean, hour: String, minute: String, typeface: Typeface, part: Int = 0): IntArray {
+    fun build(grid: CellGrid, stacked: Boolean, hour: String, minute: String, typeface: Typeface, part: Int = 0, gap: Float = 0.06f): IntArray {
         val mask = Bitmap.createBitmap(grid.cols, grid.rows, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(mask)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -225,13 +225,16 @@ internal object TextMask {
         val rows = grid.rows.toFloat()
         val white = 0xFFFFFFFF.toInt()
         if (stacked) {
-            val top = RectF(cols * 0.1f, rows * 0.06f, cols * 0.9f, rows * 0.47f)
-            val bottom = RectF(cols * 0.1f, rows * 0.53f, cols * 0.9f, rows * 0.94f)
-            fitter.fit("00", top)
-            // The two rows sit a little closer together than their boxes.
-            val pull = rows * 0.03f
-            if (part != 2) fitter.drawCentered(canvas, hour, top.centerX(), top.centerY() + pull, white)
-            if (part != 1) fitter.drawCentered(canvas, minute, bottom.centerX(), bottom.centerY() - pull, white)
+            // Each row is fitted into half of the height, then both are placed by their real digit
+            // height, so the visible gap between them is [gap] for every font.
+            val half = StackedRows.rowShare(gap)
+            val box = RectF(cols * 0.1f, rows * 0.06f, cols * 0.9f, rows * (0.06f + half))
+            fitter.fit("00", box)
+            val ink = Rect()
+            paint.getTextBounds("0", 0, 1, ink)
+            val plan = StackedRows.plan(rows.toFloat(), gap, ink.height().toFloat())
+            if (part != 2) fitter.drawCentered(canvas, hour, cols / 2f, plan.topCenter, white)
+            if (part != 1) fitter.drawCentered(canvas, minute, cols / 2f, plan.bottomCenter, white)
         } else {
             val box = RectF(cols * 0.04f, rows * 0.2f, cols * 0.96f, rows * 0.8f)
             fitter.fit("00:00", box)

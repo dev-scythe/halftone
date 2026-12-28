@@ -111,7 +111,7 @@ object FaceRegistry {
                 VariantInfo("inline", "Inline"),
                 VariantInfo("stacked", "Stacked"),
             ),
-            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "bgDots", "font", "ampm"),
+            capabilities = setOf("dotShape", "dotSize", "resolution", "clarity", "leadingZero", "cornerRounding", "shadow", "bgDots", "font", "ampm", "rowGap"),
             colorRoles = listOf(
                 ColorRoleInfo("dots", "Dots", "The digits and the faint dots behind them"),
             ),

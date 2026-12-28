@@ -40,11 +40,25 @@ class ClockRenderer {
         val staticLayer = staticLayer(theme, w, h, face, area, env)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
+        val shift = pixelShift(theme.behavior.pixelShift, env)
+        canvas.translate(shift.first, shift.second)
         canvas.drawBitmap(staticLayer, 0f, 0f, null)
         face.drawDynamic(canvas, area, theme, env)
         if (badge != null) InfoElements.drawBadge(canvas, badge)
         InfoElements.draw(canvas, info0, theme, env)
         return out
+    }
+
+    /** A step of one or two dp that changes every ten minutes, walking slowly around the starting position. */
+    private fun pixelShift(mode: String, env: RenderEnv): Pair<Float, Float> {
+        val amount = when (mode) {
+            "subtle" -> 1f
+            "normal" -> 2f
+            else -> return 0f to 0f
+        } * env.density
+        val steps = arrayOf(0 to 0, 1 to 0, 1 to 1, 0 to 1, -1 to 1, -1 to 0, -1 to -1, 0 to -1)
+        val step = steps[((env.nowMillis / 600_000L) % steps.size).toInt()]
+        return step.first * amount to step.second * amount
     }
 
     private class Plan(val face: FaceRenderer, val info: InfoElements.Layout, val badge: InfoElements.Badge?, val area: RectF, val ampmWanted: Boolean)

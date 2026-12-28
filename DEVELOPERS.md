@@ -210,3 +210,15 @@ Gate checklist: build passes; check Square/Wide/Tall for AM/PM on dot matrix, ha
 - Editor: Reset this face, Customized label, wide-face hint (editor preview and Your widgets).
 
 Gate: build passes; on a 12 hour clock check AM/PM on dot matrix, halftone digital, 7-segment (LCD and plain), flip, Rings; side battery stands up and the clock stays centered; Minimal outline/background/marker distance; AM/PM chip appears at tiny sizes.
+
+## Milestone 4.2.3 (row spacing, My Looks, pixel shift)
+
+- `StackedRows` places the hour and minute rows by the measured digit height with a fixed visible gap (`FaceOptions.rowGap`, 2 to 16% of the face height, slider on Halftone digital). The earlier fixed pull-in is gone. Unit test: `StackedRowsTest` (renderer has plain JVM tests now).
+- AM/PM clearance: at least one face dot on dot faces (grid search keeps a one-cell border), `0.04 x` face size on margin and segment placement, `0.08 x` text size on Rings.
+- `Behavior.pixelShift` ("off", "subtle", "normal"): the whole drawing is translated 1 or 2 dp, one of eight positions, changing every ten minutes (`ClockRenderer.pixelShift`).
+- My Looks: `LookStore` keeps `looks.json` (name plus encoded theme, max 40). Saved from the Faces tab, listed on Home, applied to a widget from the look sheet or in the editor.
+- Start from: a new widget (no theme file yet) opens `StartFromScreen` (default, copy of a widget, or a look) before the editor. "Duplicate" on a widget card stores a `PendingCopy` (valid for two minutes) and asks to pin a new widget, which then skips the screen.
+- Widget names live in `WidgetNames` (SharedPreferences), cleared when the widget is deleted.
+- The Box tab is now Backdrop. New launcher icon: a halftone dial with hands (generated vector).
+
+Gate: build passes; Row spacing slider on Halftone digital with Bebas Neue, Oswald and Anton in a square widget (rows never touch); AM/PM clear of the digits on every face; Pixel shift on and the clock moves a hair after ten minutes; save a look, apply it from Home and from the Faces tab; add a new widget and see Start from; Duplicate and Rename on Your widgets; new icon.

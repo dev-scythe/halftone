@@ -485,7 +485,7 @@ internal object InfoElements {
         val ampm = theme.clock.ampm
         val opt = theme.clock.options
         val position = ampm.position
-        val gap = base * 0.03f
+        val gap = base * 0.04f
         val lattice = face.ampmLattice(area, theme, env)
         val mask = face.ampmMask(area, theme, env)
         val left = position.endsWith("left") || position == "beside"
@@ -590,7 +590,7 @@ internal object InfoElements {
     private fun segmentsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float): Badge? {
         val ampm = theme.clock.ampm
         val opt = theme.clock.options
-        val gap = base * 0.03f
+        val gap = base * 0.04f
         for (scale in floatArrayOf(1f, 0.85f, 0.7f, 0.55f)) {
             val h = ampm.size * base * scale
             val t = (h * opt.segThickness * 1.1f).coerceIn(h * 0.1f, h * 0.2f)
@@ -642,7 +642,7 @@ internal object InfoElements {
 
     private fun textBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float, typeface: Typeface): Badge? {
         val ampm = theme.clock.ampm
-        val gap = base * 0.03f
+        val gap = base * 0.04f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.typeface = typeface
             textAlign = Paint.Align.CENTER

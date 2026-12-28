@@ -97,6 +97,7 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
             TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
             TimeFmt.minuteText(env.time),
             FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif", Typeface.BOLD)),
+            gap = theme.clock.options.rowGap,
         )
         return LitMask(g.cols, g.rows, g.cell, g.ox, g.oy, BooleanArray(pixels.size) { pixels[it] >= 64 })
     }
@@ -153,6 +154,7 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
                 TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
                 TimeFmt.minuteText(env.time),
                 FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif", Typeface.BOLD)),
+                gap = theme.clock.options.rowGap,
             )
             val cols = g.cols
             val rows = g.rows
@@ -165,6 +167,7 @@ internal class DotMatrixFace(private val variant: String) : FaceRenderer {
                     TimeFmt.hourText(env.time, use24, theme.clock.leadingZero),
                     TimeFmt.minuteText(env.time),
                     FontLibrary.typeface(theme.clock.font, Typeface.create("sans-serif", Typeface.BOLD)),
+                    gap = theme.clock.options.rowGap,
                     part = 2,
                 )
             } else {

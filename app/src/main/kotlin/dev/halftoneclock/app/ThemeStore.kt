@@ -54,6 +54,8 @@ object ThemeStore {
         lastGood[widgetId] = theme
     }
 
+    fun exists(context: Context, widgetId: Int): Boolean = file(context, widgetId).exists()
+
     @Synchronized
     fun delete(context: Context, widgetId: Int) {
         file(context, widgetId).delete()

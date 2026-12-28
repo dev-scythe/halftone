@@ -84,6 +84,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.halftoneclock.app.Look
+import dev.halftoneclock.app.LookStore
 import dev.halftoneclock.app.RenderEnvFactory
 import dev.halftoneclock.renderer.ClockRenderer
 import dev.halftoneclock.renderer.FaceInfo
@@ -108,7 +110,7 @@ private val ThemeSaver: Saver<Theme, String> = Saver(
 
 private val SHAPE_LABELS = listOf("Widget size", "Square", "Wide", "Tall")
 private val BACKDROP_LABELS = listOf("Dark", "Light", "Wallpaper")
-private val TAB_TITLES = listOf("Faces", "Style", "Extras", "Box", "Behavior")
+private val TAB_TITLES = listOf("Faces", "Style", "Extras", "Backdrop", "Behavior")
 private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Filled.Add, Icons.Filled.Home, Icons.Filled.Settings)
 
 /**
@@ -132,6 +134,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     val baselines = remember { HashMap<String, Clock>().apply { putAll(initial.faces); put(initial.clock.face, initial.clock) } }
     val entry = remember { HashMap<String, Clock>().apply { putAll(baselines) } }
     var pendingFace by remember { mutableStateOf<Pair<FaceInfo, String>?>(null) }
+    var showSaveLook by remember { mutableStateOf(false) }
 
     // Bottom sheets open below the preview, so the whole widget stays visible.
     val density = LocalDensity.current
@@ -282,6 +285,10 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                     0 -> FacesTab(
                         theme, light,
                         onPick = { f, v -> pickFace(f, v) },
+                        onSaveLook = { showSaveLook = true },
+                        onApplyLook = { look ->
+                            theme = look.theme.copy(faces = theme.faces)
+                        },
                         onReset = {
                             val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
                             if (face != null) {
@@ -312,6 +319,22 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
             }
         }
     }
+    }
+
+    if (showSaveLook) {
+        val lookContext = LocalContext.current
+        NameSheet(
+            title = "Save this look",
+            initial = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }?.label ?: "My look",
+            confirm = "Save look",
+            onDone = {
+                if (LookStore.add(lookContext, it, theme.copy(faces = emptyMap())) == null) {
+                    android.widget.Toast.makeText(lookContext, "You have saved the most looks possible. Delete one first.", android.widget.Toast.LENGTH_LONG).show()
+                }
+                showSaveLook = false
+            },
+            onDismiss = { showSaveLook = false },
+        )
     }
 
     pendingFace?.let { (face, variant) ->
@@ -574,13 +597,35 @@ private fun PreviewPane(
 // ---------------------------------------------------------------- faces
 
 @Composable
-private fun FacesTab(theme: Theme, light: Boolean, onPick: (FaceInfo, String) -> Unit, onReset: () -> Unit) {
+private fun FacesTab(
+    theme: Theme,
+    light: Boolean,
+    onPick: (FaceInfo, String) -> Unit,
+    onSaveLook: () -> Unit,
+    onApplyLook: (Look) -> Unit,
+    onReset: () -> Unit,
+) {
+    val looks = remember { LookStore.all(LocalContext.current) }
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
-    OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Text("Reset this face to its defaults")
+    if (looks.isNotEmpty()) {
+        SettingsCard("My Looks", subtitle = "Tap one to use it on this widget. You can still change it before saving.") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (look in looks) ThemeCard(look.theme, look.name) { onApplyLook(look) }
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(onClick = onSaveLook, modifier = Modifier.weight(1f)) { Text("Save as a look") }
+        OutlinedButton(onClick = onReset, modifier = Modifier.weight(1f)) { Text("Reset this face") }
     }
     for (face in FaceRegistry.faces) {
         val customized = face.id in theme.faces || (theme.clock.face == face.id && run {
@@ -886,6 +931,22 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+
+    if ("rowGap" in caps && clock.variant != "inline") {
+        SettingsCard("Row spacing", subtitle = "The gap between the hours and the minutes when they are stacked.") {
+            LabeledSlider(
+                "Gap", clock.options.rowGap, 0.02f..0.16f,
+                "%.0f%%".format(clock.options.rowGap * 100f), default = 0.06f,
+            ) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(rowGap = it))))
+            }
+            Text(
+                "Tight is 2%, Normal 6%, Airy 12% or more.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 
@@ -1328,6 +1389,17 @@ private fun BehaviorTab(
             subtitle = "Extras make room on both sides, so the clock never moves off the middle. Turn off to let it shift.",
             checked = behavior.keepCentered,
             onChecked = { onChange(theme.copy(behavior = behavior.copy(keepCentered = it))) },
+        )
+    }
+
+    SettingsCard(
+        "Pixel shift",
+        subtitle = "Moves the whole clock by a tiny step every ten minutes, so the same pixels are not lit all day on an OLED screen. You will not notice it.",
+    ) {
+        ChipRow(
+            options = listOf("off" to "Off", "subtle" to "Subtle", "normal" to "Normal"),
+            selected = behavior.pixelShift,
+            onSelect = { onChange(theme.copy(behavior = behavior.copy(pixelShift = it))) },
         )
     }
 

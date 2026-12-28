@@ -45,7 +45,10 @@ class ClockWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        for (id in appWidgetIds) ThemeStore.delete(context, id)
+        for (id in appWidgetIds) {
+            ThemeStore.delete(context, id)
+            WidgetNames.clear(context, id)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {

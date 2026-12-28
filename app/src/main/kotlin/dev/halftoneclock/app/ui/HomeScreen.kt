@@ -4,7 +4,11 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import dev.halftoneclock.app.ConfigureActivity
+import dev.halftoneclock.app.Look
+import dev.halftoneclock.app.LookStore
+import dev.halftoneclock.app.PendingCopy
 import dev.halftoneclock.app.ThemeStore
+import dev.halftoneclock.app.WidgetNames
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -126,6 +130,7 @@ fun HomeScreen() {
                 )
             }
             YourWidgets(tick)
+            MyLooks()
 
             Text(
                 "Tap a clock on your home screen any time to change how it looks.",
@@ -197,6 +202,8 @@ private fun YourWidgets(tick: Long) {
         manager.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java)).toList()
     }
     if (ids.isEmpty()) return
+    var renameId by remember { mutableStateOf<Int?>(null) }
+    var nameTick by remember { mutableLongStateOf(0L) }
     val config = context.resources.configuration
     val screenArea = (config.screenWidthDp.coerceAtLeast(1) * config.screenHeightDp.coerceAtLeast(1)).toFloat()
 
@@ -205,7 +212,7 @@ private fun YourWidgets(tick: Long) {
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(top = 24.dp).fillMaxWidth(),
     )
-    for (id in ids) {
+    for ((index, id) in ids.sorted().withIndex()) {
         val (w, h) = remember(id, tick) { ClockWidgetProvider.widgetSizeDp(context, manager, id) }
         val scale = 2f
         val theme = remember(id, tick) { ThemeStore.load(context, id) }
@@ -214,6 +221,7 @@ private fun YourWidgets(tick: Long) {
         val pxH = (h * scale).toInt().coerceIn(1, 1400)
         val bitmap = remember(id, tick) { renderer.render(theme, pxW, pxH, env) }
         val report = remember(id, tick) { renderer.report(theme, pxW, pxH, env) }
+        val widgetName = remember(id, nameTick) { WidgetNames.get(context, id) ?: "Widget ${index + 1}" }
         val share = (w * h / screenArea * 100f).toInt().coerceIn(1, 100)
         val smallest = report.smallestTextDp
         val warning = report.hiddenElements.isNotEmpty() || report.ampmHidden || (smallest != null && smallest < 9f)
@@ -223,6 +231,7 @@ private fun YourWidgets(tick: Long) {
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
+                Text(widgetName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -267,7 +276,69 @@ private fun YourWidgets(tick: Long) {
                     },
                     modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
                 ) { Text("Edit this widget") }
+                Row(
+                    modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextButton(onClick = { renameId = id }, modifier = Modifier.weight(1f)) { Text("Rename") }
+                    if (manager.isRequestPinAppWidgetSupported) {
+                        TextButton(
+                            onClick = {
+                                PendingCopy.set(context, theme.copy(faces = emptyMap()))
+                                manager.requestPinAppWidget(ComponentName(context, ClockWidgetProvider::class.java), null, null)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Duplicate") }
+                    }
+                }
             }
         }
+    }
+    val renaming = renameId
+    if (renaming != null) {
+        NameSheet(
+            title = "Rename widget",
+            initial = WidgetNames.get(context, renaming) ?: "",
+            confirm = "Save name",
+            onDone = {
+                WidgetNames.set(context, renaming, it)
+                nameTick++
+                renameId = null
+            },
+            onDismiss = { renameId = null },
+        )
+    }
+}
+
+/** The looks the user saved, each opening a sheet to use, rename or delete it. */
+@Composable
+private fun MyLooks() {
+    val context = LocalContext.current
+    var version by remember { mutableLongStateOf(0L) }
+    val looks = remember(version) { LookStore.all(context) }
+    var open by remember { mutableStateOf<Look?>(null) }
+    Text(
+        "My Looks",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 28.dp).fillMaxWidth(),
+    )
+    if (looks.isEmpty()) {
+        Text(
+            "Save a face you like from the Faces tab in a widget's settings, and it will be here to use again.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
+        )
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (look in looks) ThemeCard(look.theme, look.name) { open = look }
+        }
+    }
+    val current = open
+    if (current != null) {
+        LookSheet(current, onChanged = { version++ }, onDismiss = { open = null })
     }
 }

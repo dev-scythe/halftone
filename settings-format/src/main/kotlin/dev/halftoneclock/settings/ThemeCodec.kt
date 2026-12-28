@@ -18,6 +18,7 @@ object ThemeCodec {
 
     private val tapActions = setOf("open-settings", "none")
     private val faceSwitchModes = setOf("ask", "keep", "discard")
+    private val pixelShiftModes = setOf("off", "subtle", "normal")
     private val faceIdPattern = Regex("^[a-z0-9-]{1,24}$")
     private val dotShapes = setOf("circle", "square", "diamond", "ring")
     private val handStyles = setOf("rounded", "tapered", "needle", "bar")
@@ -73,6 +74,7 @@ object ThemeCodec {
             .associate { it.key to sanitizeClock(it.value) },
         behavior = theme.behavior.copy(
             faceSwitch = if (theme.behavior.faceSwitch in faceSwitchModes) theme.behavior.faceSwitch else "ask",
+            pixelShift = if (theme.behavior.pixelShift in pixelShiftModes) theme.behavior.pixelShift else "off",
             tapAction = if (theme.behavior.tapAction in tapActions) theme.behavior.tapAction else "open-settings",
             seconds = theme.behavior.seconds.copy(
                 intervalSeconds = theme.behavior.seconds.intervalSeconds.coerceIn(1, 60),
@@ -125,6 +127,7 @@ object ThemeCodec {
             gradient = clamp(c.options.gradient, 0f, 1f),
             colonMode = if (c.options.colonMode in colonModes) c.options.colonMode else "auto",
             markerOffset = clamp(c.options.markerOffset, -0.15f, 0.05f),
+            rowGap = clamp(c.options.rowGap, 0.02f, 0.16f),
         ),
         lineAbove = if (c.lineAbove in ringLines) c.lineAbove else "weekday",
         lineBelow = if (c.lineBelow in ringLines) c.lineBelow else "date",

@@ -235,7 +235,7 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         fitter.drawCentered(canvas, text, g.cx, timeY, clock.textColor.toArgb())
         if (mark != null) {
             val timeWidth = textPaint.measureText(text)
-            val spacing = textSize * 0.05f
+            val spacing = textSize * 0.08f
             var markSize = textSize * 0.28f
             datePaint.textSize = markSize
             var markWidth = datePaint.measureText(mark)

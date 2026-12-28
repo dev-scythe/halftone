@@ -23,4 +23,5 @@ kotlin {
 
 dependencies {
     api(project(":settings-format"))
+    testImplementation(kotlin("test"))
 }
