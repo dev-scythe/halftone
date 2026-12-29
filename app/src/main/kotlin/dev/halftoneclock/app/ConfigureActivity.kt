@@ -65,6 +65,7 @@ class ConfigureActivity : ComponentActivity() {
                     EditorScreen(
                         initial = start,
                         widgetDp = widgetDp,
+                        widgetId = widgetId,
                         onSave = { save(it) },
                         onCancel = { finish() },
                     )

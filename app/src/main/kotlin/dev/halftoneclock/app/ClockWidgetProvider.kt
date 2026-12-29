@@ -48,6 +48,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
         for (id in appWidgetIds) {
             ThemeStore.delete(context, id)
             WidgetNames.clear(context, id)
+            HintPrefs.restoreAll(context, id)
         }
     }
 

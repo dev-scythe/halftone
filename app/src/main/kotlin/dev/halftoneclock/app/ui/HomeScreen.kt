@@ -3,6 +3,7 @@ package dev.halftoneclock.app.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import dev.halftoneclock.app.HintPrefs
 import dev.halftoneclock.app.ConfigureActivity
 import dev.halftoneclock.app.Look
 import dev.halftoneclock.app.LookStore
@@ -252,7 +253,11 @@ private fun YourWidgets(tick: Long) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 Column(modifier = Modifier.padding(top = 8.dp)) {
-                    HintStack(previewHints(report, theme, w to h) + listOfNotNull(shrinkHint(report, theme)?.takeIf { report.shrink >= dev.halftoneclock.renderer.HintWording.NOTICEABLE_SHRINK }))
+                    val turnedOff = remember(id, tick) { HintPrefs.dismissed(context, id) }
+                    HintStack(
+                        hints = previewHints(report, theme, w to h) + listOfNotNull(shrinkHint(report, theme)?.takeIf { report.shrink >= dev.halftoneclock.renderer.HintWording.NOTICEABLE_SHRINK }),
+                        dismissed = turnedOff,
+                    )
                 }
                 OutlinedButton(
                     onClick = {

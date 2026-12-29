@@ -108,13 +108,12 @@ private fun previewText(el: Element): String {
 
 /** The Elements tab: pieces of extra information around the clock, picked from preview cards. */
 @Composable
-fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), hint: Hint? = null, onChange: (Theme) -> Unit) {
+fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), measure: ((Theme) -> Float)? = null, onChange: (Theme) -> Unit) {
     val elements = theme.elements
     fun set(list: List<Element>) = onChange(theme.copy(elements = list.mapIndexed { i, e -> e.copy(order = i) }))
     var category by rememberSaveable { mutableStateOf("All") }
     var selected by rememberSaveable { mutableStateOf(-1) }
 
-    if (hint != null) HintCard(hint)
     SettingsCard(
         "Elements",
         subtitle = "Date, battery, a second time zone and more. They sit above, below or beside the clock, " +
@@ -128,6 +127,12 @@ fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), hint: Hint? = n
                 FilterChip(selected = c == category, onClick = { category = c }, label = { Text(c) })
             }
         }
+    }
+
+    // Which places leave the clock the most room for the open element; checked only while one is open.
+    val bestSlots = remember(theme, selected, measure) {
+        val open = elements.getOrNull(selected)
+        if (open == null || measure == null) emptySet<String>() else bestSlotsFor(theme, selected, measure)
     }
 
     val shown = elements.withIndex().filter { category == "All" || categoryOf(it.value.type) == category }
@@ -145,6 +150,7 @@ fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), hint: Hint? = n
                 if (index == selected) {
                     ElementEditor(
                         element = el,
+                        bestSlots = bestSlots,
                         textColor = theme.clock.textColor,
                         canMoveUp = index > 0,
                         canMoveDown = index < elements.size - 1,
@@ -227,6 +233,19 @@ private fun ExtraCard(
     }
 }
 
+private val SLOTS = listOf("above" to "Above", "below" to "Below", "left" to "Left", "right" to "Right")
+
+/** The places for element [index] that cost the clock the least, or none when all places are about equal. */
+private fun bestSlotsFor(theme: Theme, index: Int, measure: (Theme) -> Float): Set<String> {
+    val scores = SLOTS.map { (slot, _) ->
+        slot to measure(theme.copy(elements = theme.elements.mapIndexed { n, e -> if (n == index) e.copy(slot = slot) else e }))
+    }
+    val low = scores.minOf { it.second }
+    val high = scores.maxOf { it.second }
+    if (high - low < 0.03f) return emptySet()
+    return scores.filter { it.second <= low + 0.005f }.map { it.first }.toSet()
+}
+
 private fun newElement(type: String): Element = when (type) {
     "zone" -> Element(type = type, text = "Europe/London")
     "text" -> Element(type = type, text = "Hello")
@@ -238,6 +257,7 @@ private fun newElement(type: String): Element = when (type) {
 @Composable
 private fun ElementEditor(
     element: Element,
+    bestSlots: Set<String>,
     textColor: ColorSpec,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -248,10 +268,18 @@ private fun ElementEditor(
     Column(modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
         Text("Place", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
         SegmentedRow(
-            options = listOf("above" to "Above", "below" to "Below", "left" to "Left", "right" to "Right"),
+            options = SLOTS.map { (slot, label) -> slot to if (slot in bestSlots) "$label \u2605" else label },
             selected = element.slot,
             onSelect = { onChange(element.copy(slot = it)) },
         )
+        if (bestSlots.isNotEmpty()) {
+            Text(
+                "\u2605 leaves the clock the most room.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
 
         when (element.type) {
             "weekday", "week", "dayOfYear" -> {

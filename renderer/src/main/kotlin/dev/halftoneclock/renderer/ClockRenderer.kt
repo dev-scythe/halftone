@@ -93,7 +93,7 @@ class ClockRenderer {
         (face.textBounds(area, theme, env)?.width() ?: min(area.width(), area.height())).coerceAtLeast(1f)
 
     @Synchronized
-    fun report(saved: Theme, widthPx: Int, heightPx: Int, env: RenderEnv = RenderEnv()): Report {
+    fun report(saved: Theme, widthPx: Int, heightPx: Int, env: RenderEnv = RenderEnv(), findCostliest: Boolean = true): Report {
         val theme = ThemeResolver.resolve(saved, env)
         val plan = plan(theme, widthPx.coerceIn(1, MAX_SIDE), heightPx.coerceIn(1, MAX_SIDE), env)
         val sizes = ArrayList<Float>()
@@ -107,7 +107,7 @@ class ClockRenderer {
             val alone = clockSize(theme, plan.face, full, env)
             val withElements = clockSize(theme, plan.face, plan.info.clockArea, env)
             shrink = (1f - withElements / alone).coerceIn(0f, 1f)
-            if (shrink >= HintWording.NOTICEABLE_SHRINK) {
+            if (findCostliest && shrink >= HintWording.NOTICEABLE_SHRINK) {
                 var best = withElements
                 for (item in plan.info.items.map { it.element }.distinct()) {
                     val without = theme.copy(elements = theme.elements.filter { it != item })

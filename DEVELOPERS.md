@@ -232,3 +232,11 @@ Gate: build passes; Row spacing slider on Halftone digital with Bebas Neue, Oswa
 - Looks: `LookStore.findIdentical/uniqueName/update`, `SaveLookSheet` (already saved, update the look you started from, or save new), `LookManageSheet` (long press in the Faces tab).
 
 Gate: build passes; add a battery on the left and a date below: the clock stays centered sideways and keeps its room vertically; with only a row below the clock fills the top; the Elements tab hint shows the percentage and changes when the widget size changes; hint cards open a sheet; Your widgets cards show the same cards; saving an identical look says so; clashing names get a number; long press renames and deletes looks.
+
+## Milestone 4.2.5 (hint stack, tab dots, Fit better, Best place)
+
+- `Hint` gained `title`, `tab` (`TAB_STYLE` / `TAB_ELEMENTS`) and `fix` (`HintFix(label, message, change)`). `HintStack(hints, dismissed, onFix, onDismiss, onRestore)` sorts warnings first, never folds them, shows at most two full cards (warnings plus notes), folds the other notes into a "N more notes" row, and opens one `HintSheet` over all active hints (Previous / Next). Home passes no callbacks, so it shows no fixes or dismiss links but does hide notes turned off in the editor.
+- Dismissals: `HintPrefs` (SharedPreferences `hint_prefs`, key = widget id, cleared in `onDeleted`). Only `HintLevel.Note` can be dismissed. `EditorScreen` now takes `widgetId`.
+- Tab dots: the editor builds `baseHints` (preview hints plus the shrink hint when it is noticeable) and dots a tab when a non-dismissed hint points at it. The calm "shares its space" note is added only while the Elements tab is open and has no dot.
+- Fit better: `fitBetterFix` offers "move below the clock" (side elements) or "make smaller" (x0.8, min 3%), and only when `measure(after) < measure(before) - 0.02`. `measure` = hidden elements + AM/PM hidden + shrink from `ClockRenderer.report(..., findCostliest = false)` (the new flag skips the costly per-element pass). Applying a fix shows a snackbar with Undo; Undo is dropped as soon as the theme changes again.
+- Best place: `bestSlotsFor` scores the four slots for the open element with `measure`, marks every slot within 0.005 of the lowest, and only when the best and worst differ by 0.03 or more.

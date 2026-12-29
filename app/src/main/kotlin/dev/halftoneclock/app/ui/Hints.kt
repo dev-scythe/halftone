@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,10 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.halftoneclock.renderer.ClockRenderer
 import dev.halftoneclock.renderer.HintWording
@@ -39,9 +43,17 @@ import dev.halftoneclock.settings.Theme
 /** How serious a hint is: a quiet note, or a warning that something is missing or cut off. */
 enum class HintLevel { Note, Warning }
 
+/** Tabs of the editor that a hint can point at (they show a small dot while the hint is there). */
+const val TAB_STYLE = 1
+const val TAB_ELEMENTS = 2
+
+/** A one-tap change that helps. [label] is on the button, [message] is shown afterwards with Undo. */
+class HintFix(val label: String, val message: String, val change: (Theme) -> Theme)
+
 /**
  * One thing the app tells the person. [text] is the short line on the card; the sheet that opens
- * on a tap shows [happening], [why] and the [steps] that would help.
+ * on a tap shows [title], then what is happening, [why] and the [steps] that would help.
+ * [tab] is the editor tab where it can be handled, if there is one.
  */
 class Hint(
     val id: String,
@@ -49,6 +61,9 @@ class Hint(
     val text: String,
     val why: String = "",
     val steps: List<String> = emptyList(),
+    val title: String = "",
+    val tab: Int? = null,
+    val fix: HintFix? = null,
 )
 
 /** The names of element types, as people see them. */
@@ -77,6 +92,7 @@ fun previewHints(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int,
             "The widget is too small to show the $names, so ${if (many) "they are" else "it is"} hidden. A bigger widget would show ${if (many) "them" else "it"}.",
             why = "Elements only appear when the clock still has enough room left.",
             steps = listOf("Make the widget bigger.", "Make the element smaller in the Elements tab.", "Remove an element you do not need."),
+            title = "Elements are hidden", tab = TAB_ELEMENTS,
         )
     }
     if (report.ampmHidden) {
@@ -85,6 +101,7 @@ fun previewHints(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int,
             "AM / PM does not fit at this size. A bigger widget or a smaller clock would give it room.",
             why = "The AM / PM mark needs a free spot next to the digits.",
             steps = listOf("Make the widget bigger.", "Make the clock smaller in the Style tab.", "Choose another AM / PM position."),
+            title = "AM / PM does not fit", tab = TAB_STYLE,
         )
     }
     val smallest = report.smallestTextDp
@@ -94,6 +111,7 @@ fun previewHints(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int,
             "The smallest text is about ${smallest.toInt()} dp tall, which is hard to read. A bigger widget would make it easier to read.",
             why = "Text gets smaller when the widget is small or when there are many elements.",
             steps = listOf("Make the widget bigger.", "Make the text larger in the Elements tab.", "Remove an element."),
+            title = "Small text", tab = TAB_ELEMENTS,
         )
     }
     if (isWideFace(theme) && widgetDp.second > widgetDp.first * 0.8f) {
@@ -102,19 +120,21 @@ fun previewHints(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int,
             "This clock is made for a wide, short widget, so the hours and minutes are stacked in a tall one.",
             why = "Wide faces show the time in one row when there is room, and stack it when the widget is tall.",
             steps = listOf("Press and hold the widget on your home screen.", "Drag its top or bottom edge to make it shorter."),
+            title = "Tall widget",
         )
     }
     return out
 }
 
 /** The hint about the clock sharing the widget with its elements, or null when there are no elements. */
-fun shrinkHint(report: ClockRenderer.Report, theme: Theme): Hint? {
+fun shrinkHint(report: ClockRenderer.Report, theme: Theme, measure: ((Theme) -> Float)? = null): Hint? {
     if (theme.elements.isEmpty()) return null
     if (report.shrink < HintWording.NOTICEABLE_SHRINK) {
         return Hint(
-            "shrink", HintLevel.Note, HintWording.CALM,
+            "shrinkCalm", HintLevel.Note, HintWording.CALM,
             why = "Everything around the clock takes a little of the widget's space.",
             steps = listOf("Make the widget bigger for more room.", "Move elements above or below the clock."),
+            title = "The clock shares its space", tab = TAB_ELEMENTS,
         )
     }
     val names = theme.elements.map { elementName(it.type) }
@@ -130,46 +150,87 @@ fun shrinkHint(report: ClockRenderer.Report, theme: Theme): Hint? {
             "Move elements from the sides to above or below the clock.",
             "Make an element smaller or remove it.",
         ),
+        title = "The clock shares its space", tab = TAB_ELEMENTS,
+        fix = fitBetterFix(theme, costly, measure),
     )
 }
 
+
+/**
+ * The safest change that gives the clock more room: move a side element below the clock, or make the
+ * element smaller. With [measure] (lower is better) only a change that really helps is offered.
+ */
+private fun fitBetterFix(theme: Theme, costly: Element?, measure: ((Theme) -> Float)?): HintFix? {
+    if (costly == null) return null
+    val index = theme.elements.indexOf(costly)
+    if (index < 0) return null
+    val name = elementName(costly.type).lowercase()
+    fun edit(change: (Element) -> Element): (Theme) -> Theme = { t ->
+        if (index < t.elements.size) {
+            t.copy(elements = t.elements.mapIndexed { n, e -> if (n == index) change(e) else e })
+        } else {
+            t
+        }
+    }
+    val candidates = ArrayList<HintFix>()
+    if (onSide(costly)) {
+        candidates += HintFix("Move the $name below the clock", "Moved the $name below the clock", edit { it.copy(slot = "below") })
+    }
+    if (costly.size > 0.04f) {
+        candidates += HintFix("Make the $name smaller", "Made the $name smaller", edit { it.copy(size = (it.size * 0.8f).coerceAtLeast(0.03f)) })
+    }
+    if (measure == null) return candidates.firstOrNull()
+    val base = measure(theme)
+    return candidates.firstOrNull { measure(it.change(theme)) < base - 0.02f }
+}
+
+private const val MAX_FULL_CARDS = 2
+
 /** A card with a short line and an icon at the top right; tapping it opens the details. */
 @Composable
-fun HintCard(hint: Hint, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
+fun HintCard(hint: Hint, onFix: ((HintFix) -> Unit)?, onOpen: () -> Unit) {
     val warning = hint.level == HintLevel.Warning
+    val ink = if (warning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (warning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .clickable { open = true },
+            .clickable(onClick = onOpen),
     ) {
-        Row(modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 10.dp), verticalAlignment = Alignment.Top) {
-            Text(
-                hint.text,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (warning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                if (warning) Icons.Filled.Warning else Icons.Filled.Info,
-                contentDescription = if (warning) "Warning, tap for details" else "Note, tap for details",
-                tint = if (warning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.padding(start = 8.dp).size(20.dp),
-            )
+        Column(modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 10.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(hint.text, style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.weight(1f))
+                Icon(
+                    if (warning) Icons.Filled.Warning else Icons.Filled.Info,
+                    contentDescription = if (warning) "Warning, tap for details" else "Note, tap for details",
+                    tint = ink,
+                    modifier = Modifier.padding(start = 8.dp).size(20.dp),
+                )
+            }
+            val fix = hint.fix
+            if (fix != null && onFix != null) {
+                TextButton(onClick = { onFix(fix) }, modifier = Modifier.padding(top = 2.dp)) { Text(fix.label) }
+            }
         }
     }
-    if (open) HintSheet(hint) { open = false }
 }
 
-/** The details of one hint: what is happening, why, and what would help. */
+/** The details of one hint, with next and previous when there are several. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HintSheet(hint: Hint, onDismiss: () -> Unit) {
+private fun HintSheet(
+    hints: List<Hint>,
+    index: Int,
+    onIndex: (Int) -> Unit,
+    onFix: ((HintFix) -> Unit)?,
+    onDismiss: ((Hint) -> Unit)?,
+    onClose: () -> Unit,
+) {
+    val hint = hints[index]
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, scrimColor = Color.Transparent) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, scrimColor = Color.Transparent) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,7 +240,21 @@ private fun HintSheet(hint: Hint, onDismiss: () -> Unit) {
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("What is happening", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (hints.size > 1) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onIndex(index - 1) }, enabled = index > 0) { Text("Previous") }
+                    Text(
+                        "${index + 1} of ${hints.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { onIndex(index + 1) }, enabled = index < hints.size - 1) { Text("Next") }
+                }
+            }
+            if (hint.title.isNotEmpty()) Text(hint.title, style = MaterialTheme.typography.titleMedium)
+            Text("What is happening", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
             Text(hint.text, style = MaterialTheme.typography.bodyMedium)
             if (hint.why.isNotEmpty()) {
                 Text("Why", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
@@ -189,13 +264,75 @@ private fun HintSheet(hint: Hint, onDismiss: () -> Unit) {
                 Text("What you can do", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
                 for (step in hint.steps) Text("\u2022  $step", style = MaterialTheme.typography.bodyMedium)
             }
-            TextButton(onClick = onDismiss, modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) { Text("Got it") }
+            val fix = hint.fix
+            if (fix != null && onFix != null) {
+                Button(
+                    onClick = { onFix(fix); onClose() },
+                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth(),
+                ) { Text(fix.label) }
+            }
+            if (hint.level == HintLevel.Note && onDismiss != null) {
+                TextButton(onClick = { onDismiss(hint); onClose() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Don't show this note again for this widget")
+                }
+            }
+            TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Got it") }
         }
     }
 }
 
-/** All the given hints as cards, one under the other. */
+/** A quiet row that opens or closes the folded notes. */
 @Composable
-fun HintStack(hints: List<Hint>) {
-    for (hint in hints) HintCard(hint)
+private fun FoldRow(text: String, action: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * The hints as cards. Warnings always show. Quiet notes fill what is left of two full cards and the rest
+ * fold into one row. A tap on any card opens the details of all of them, one after the other.
+ * Passing [onFix] shows the one-tap fixes, [onDismiss] lets quiet notes be turned off, and [onRestore]
+ * brings turned-off notes back; the Home screen passes none of them.
+ */
+@Composable
+fun HintStack(
+    hints: List<Hint>,
+    dismissed: Set<String> = emptySet(),
+    onFix: ((HintFix) -> Unit)? = null,
+    onDismiss: ((Hint) -> Unit)? = null,
+    onRestore: (() -> Unit)? = null,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var open by remember { mutableStateOf(-1) }
+    val ordered = hints.sortedBy { if (it.level == HintLevel.Warning) 0 else 1 }
+    val active = ordered.filter { it.level == HintLevel.Warning || it.id !in dismissed }
+    val turnedOff = ordered.count { it.level == HintLevel.Note && it.id in dismissed }
+    val warnings = active.count { it.level == HintLevel.Warning }
+    val notes = active.size - warnings
+    val room = (MAX_FULL_CARDS - warnings).coerceAtLeast(0)
+    val shown = if (expanded || notes <= room) active else active.take(warnings + room)
+
+    for ((i, hint) in shown.withIndex()) HintCard(hint, onFix) { open = i }
+    val folded = active.size - shown.size
+    if (folded > 0) {
+        FoldRow(if (folded == 1) "1 more note" else "$folded more notes", "Show") { expanded = true }
+    } else if (expanded && notes > room) {
+        FoldRow("Showing all notes", "Show fewer") { expanded = false }
+    }
+    if (turnedOff > 0 && onRestore != null) {
+        FoldRow(if (turnedOff == 1) "1 note is turned off" else "$turnedOff notes are turned off", "Show again", onRestore)
+    }
+    if (open in active.indices) {
+        HintSheet(active, open, onIndex = { open = it }, onFix = onFix, onDismiss = onDismiss, onClose = { open = -1 })
+    }
 }

@@ -125,6 +125,24 @@ object WidgetNames {
     fun clear(context: Context, widgetId: Int) = set(context, widgetId, "")
 }
 
+/** The quiet notes a person turned off for one widget. Warnings can never be turned off. */
+object HintPrefs {
+    private const val PREFS = "hint_prefs"
+
+    fun dismissed(context: Context, widgetId: Int): Set<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(widgetId.toString(), null)?.toSet() ?: emptySet()
+
+    fun dismiss(context: Context, widgetId: Int, hintId: String) {
+        val all = dismissed(context, widgetId) + hintId
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(widgetId.toString(), all).apply()
+    }
+
+    fun restoreAll(context: Context, widgetId: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(widgetId.toString()).apply()
+    }
+}
+
 /** A theme waiting for the next widget the user adds, set by "Duplicate". */
 object PendingCopy {
     private const val PREFS = "pending_copy"

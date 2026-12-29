@@ -33,6 +33,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.foundation.shape.CircleShape
+import dev.halftoneclock.app.HintPrefs
+import dev.halftoneclock.renderer.HintWording
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -120,7 +127,7 @@ private val TAB_ICONS = listOf(Icons.Filled.Star, Icons.Filled.Create, Icons.Fil
  * @param widgetDp the size of the widget being edited, in dp, as the launcher reports it
  */
 @Composable
-fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Unit, onCancel: () -> Unit) {
+fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, onSave: (Theme) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var theme by rememberSaveable(stateSaver = ThemeSaver) { mutableStateOf(initial) }
@@ -137,6 +144,18 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
     var showSaveLook by remember { mutableStateOf(false) }
     var appliedLookId by rememberSaveable { mutableStateOf("") }
     var looksRevision by remember { mutableStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
+    var fixResult by remember { mutableStateOf<Theme?>(null) }
+    var dismissedIds by remember { mutableStateOf(HintPrefs.dismissed(context, widgetId)) }
+
+    // Undo stays on offer only while nothing else has been changed since the fix.
+    LaunchedEffect(theme) {
+        val after = fixResult
+        if (after != null && theme != after) {
+            snackbar.currentSnackbarData?.dismiss()
+            fixResult = null
+        }
+    }
 
     // Bottom sheets open below the preview, so the whole widget stays visible.
     val density = LocalDensity.current
@@ -201,6 +220,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
 
     CompositionLocalProvider(LocalSheetHeight provides sheetMax) {
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Row(
@@ -222,6 +242,15 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
             val report0 = remember(theme, rw0, rh0, light) {
                 reporter0.report(theme, rw0 * 2, rh0 * 2, RenderEnvFactory.create(context, light, 2f))
             }
+            // How much a theme costs the clock at this size: lower is better. Used to check that a fix helps.
+            val measure = remember(rw0, rh0, light) {
+                val env = RenderEnvFactory.create(context, light, 2f)
+                val score: (Theme) -> Float = { t ->
+                    val r = reporter0.report(t, rw0 * 2, rh0 * 2, env, findCostliest = false)
+                    r.hiddenElements.size + (if (r.ampmHidden) 1f else 0f) + r.shrink
+                }
+                score
+            }
             PreviewPane(
                 theme = theme,
                 shapeIndex = shapeIndex,
@@ -237,6 +266,23 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 note = previewNote(report0, theme, widgetDp),
             )
 
+            val shrinkNote = remember(report0, theme, measure) { shrinkHint(report0, theme, measure) }
+            val baseHints = remember(report0, theme, widgetDp, shrinkNote) {
+                previewHints(report0, theme, widgetDp) +
+                    listOfNotNull(shrinkNote?.takeIf { report0.shrink >= HintWording.NOTICEABLE_SHRINK })
+            }
+            val applyFix: (HintFix) -> Unit = { fix ->
+                val before = theme
+                val after = fix.change(before)
+                theme = after
+                fixResult = after
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(fix.message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) theme = before
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -244,6 +290,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TAB_TITLES.forEachIndexed { index, title ->
+                    val pointing = baseHints.filter { it.tab == index && (it.level == HintLevel.Warning || it.id !in dismissedIds) }
                     val on = tab == index
                     val bg by animateColorAsState(
                         if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -260,7 +307,19 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(TAB_ICONS[index], contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                        Box {
+                            Icon(TAB_ICONS[index], contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                            if (pointing.isNotEmpty()) {
+                                val warn = pointing.any { it.level == HintLevel.Warning }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary),
+                                )
+                            }
+                        }
                         Text(
                             title,
                             maxLines = 1,
@@ -282,7 +341,24 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
             ) {
-                HintStack(previewHints(report, theme, widgetDp))
+                val listed = if (tab == TAB_ELEMENTS && shrinkNote != null && report.shrink < HintWording.NOTICEABLE_SHRINK) {
+                    baseHints + shrinkNote
+                } else {
+                    baseHints
+                }
+                HintStack(
+                    hints = listed,
+                    dismissed = dismissedIds,
+                    onFix = applyFix,
+                    onDismiss = { h ->
+                        HintPrefs.dismiss(context, widgetId, h.id)
+                        dismissedIds = dismissedIds + h.id
+                    },
+                    onRestore = {
+                        HintPrefs.restoreAll(context, widgetId)
+                        dismissedIds = emptySet()
+                    },
+                )
                 when (tab) {
                     0 -> FacesTab(
                         theme, light,
@@ -308,7 +384,7 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, onSave: (Theme) -> Un
                         },
                     )
                     1 -> StyleTab(theme) { theme = it }
-                    2 -> ExtrasTab(theme, report.hiddenElements, shrinkHint(report, theme)) { theme = it }
+                    2 -> ExtrasTab(theme, report.hiddenElements, measure) { theme = it }
                     3 -> ContainerTab(theme) { theme = it }
                     else -> BehaviorTab(
                         theme = theme,
