@@ -35,6 +35,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
+import dev.halftoneclock.renderer.FaceRegistry
+import dev.halftoneclock.renderer.HintWording
 import dev.halftoneclock.settings.ColorSpec
 import dev.halftoneclock.settings.Element
 import dev.halftoneclock.settings.Theme
@@ -173,11 +175,23 @@ fun ExtrasTab(theme: Theme, hidden: List<Element> = emptyList(), measure: ((Them
     }
 
     val full = elements.size >= ThemeCodec.MAX_ELEMENTS
+    // Types the face already writes by itself (the lines of the Rings face) are left out of the list.
+    val faceCaps = remember(theme.clock.face) {
+        FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }?.capabilities ?: emptySet()
+    }
+    val faceShows: Set<String> =
+        if ("ringLines" in faceCaps && theme.clock.showDate) setOf(theme.clock.lineAbove, theme.clock.lineBelow) else emptySet()
+    val skipped = TYPE_LABELS.filter { it.key in faceShows }.values.toList()
     SettingsCard(
         "Add to the clock",
-        subtitle = if (full) "The clock can show up to ${ThemeCodec.MAX_ELEMENTS} elements. Remove one to add another." else null,
+        subtitle = when {
+            full -> "The clock can show up to ${ThemeCodec.MAX_ELEMENTS} elements. Remove one to add another."
+            skipped.isNotEmpty() -> "This face already shows the ${HintWording.joinNames(skipped.map { it.lowercase() })}, so ${if (skipped.size > 1) "they are" else "it is"} not listed here. Change that in the Style tab."
+            else -> null
+        },
     ) {
         for ((type, label) in TYPE_LABELS) {
+            if (type in faceShows) continue
             if (category != "All" && categoryOf(type) != category) continue
             val sample = newElement(type)
             ExtraCard(

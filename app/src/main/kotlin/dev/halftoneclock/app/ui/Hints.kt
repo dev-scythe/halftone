@@ -1,10 +1,13 @@
 package dev.halftoneclock.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -211,7 +216,12 @@ fun HintCard(hint: Hint, onFix: ((HintFix) -> Unit)?, onOpen: () -> Unit) {
             }
             val fix = hint.fix
             if (fix != null && onFix != null) {
-                TextButton(onClick = { onFix(fix) }, modifier = Modifier.padding(top = 2.dp)) { Text(fix.label) }
+                OutlinedButton(
+                    onClick = { onFix(fix) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
+                    border = BorderStroke(1.dp, ink.copy(alpha = 0.6f)),
+                    modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+                ) { Text(fix.label) }
             }
         }
     }
@@ -240,19 +250,6 @@ private fun HintSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (hints.size > 1) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onIndex(index - 1) }, enabled = index > 0) { Text("Previous") }
-                    Text(
-                        "${index + 1} of ${hints.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { onIndex(index + 1) }, enabled = index < hints.size - 1) { Text("Next") }
-                }
-            }
             if (hint.title.isNotEmpty()) Text(hint.title, style = MaterialTheme.typography.titleMedium)
             Text("What is happening", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
             Text(hint.text, style = MaterialTheme.typography.bodyMedium)
@@ -268,27 +265,55 @@ private fun HintSheet(
             if (fix != null && onFix != null) {
                 Button(
                     onClick = { onFix(fix); onClose() },
-                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth(),
+                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text(fix.label) }
             }
-            if (hint.level == HintLevel.Note && onDismiss != null) {
-                TextButton(onClick = { onDismiss(hint); onClose() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Don't show this note again for this widget")
+            if (hints.size > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { onIndex(index - 1) },
+                        enabled = index > 0,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("Previous") }
+                    Text(
+                        "${index + 1} of ${hints.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    OutlinedButton(
+                        onClick = { onIndex(index + 1) },
+                        enabled = index < hints.size - 1,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("Next") }
                 }
             }
-            TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Got it") }
+            if (hint.level == HintLevel.Note && onDismiss != null) {
+                OutlinedButton(
+                    onClick = { onDismiss(hint); onClose() },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    modifier = Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("Turn off this note for this widget") }
+            }
+            TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Got it") }
         }
     }
 }
 
-/** A quiet row that opens or closes the folded notes. */
+/** A bordered row that opens or closes the folded notes. */
 @Composable
 private fun FoldRow(text: String, action: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -297,6 +322,11 @@ private fun FoldRow(text: String, action: String, onClick: () -> Unit) {
         Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
+
+/** The hints the person can still see: warnings first, then the quiet notes that are not turned off. */
+fun activeHints(hints: List<Hint>, dismissed: Set<String>): List<Hint> =
+    hints.sortedBy { if (it.level == HintLevel.Warning) 0 else 1 }
+        .filter { it.level == HintLevel.Warning || it.id !in dismissed }
 
 /**
  * The hints as cards. Warnings always show. Quiet notes fill what is left of two full cards and the rest
@@ -311,28 +341,86 @@ fun HintStack(
     onFix: ((HintFix) -> Unit)? = null,
     onDismiss: ((Hint) -> Unit)? = null,
     onRestore: (() -> Unit)? = null,
+    openId: String? = null,
+    onOpenId: ((String?) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var open by remember { mutableStateOf(-1) }
-    val ordered = hints.sortedBy { if (it.level == HintLevel.Warning) 0 else 1 }
-    val active = ordered.filter { it.level == HintLevel.Warning || it.id !in dismissed }
-    val turnedOff = ordered.count { it.level == HintLevel.Note && it.id in dismissed }
+    var localOpen by remember { mutableStateOf(-1) }
+    val active = activeHints(hints, dismissed)
+    val turnedOff = hints.count { it.level == HintLevel.Note && it.id in dismissed }
+    // With [onOpenId] the caller decides which hint's sheet is open, so it can open one from elsewhere.
+    val open = if (onOpenId != null) active.indexOfFirst { it.id == openId } else localOpen
+    fun setOpen(index: Int) {
+        if (onOpenId != null) onOpenId(active.getOrNull(index)?.id) else localOpen = index
+    }
     val warnings = active.count { it.level == HintLevel.Warning }
     val notes = active.size - warnings
     val room = (MAX_FULL_CARDS - warnings).coerceAtLeast(0)
     val shown = if (expanded || notes <= room) active else active.take(warnings + room)
 
-    for ((i, hint) in shown.withIndex()) HintCard(hint, onFix) { open = i }
+    for ((i, hint) in shown.withIndex()) HintCard(hint, onFix) { setOpen(i) }
     val folded = active.size - shown.size
     if (folded > 0) {
-        FoldRow(if (folded == 1) "1 more note" else "$folded more notes", "Show") { expanded = true }
+        FoldRow(if (folded == 1) "1 more note" else "$folded more notes", "Show \u25BE") { expanded = true }
     } else if (expanded && notes > room) {
-        FoldRow("Showing all notes", "Show fewer") { expanded = false }
+        FoldRow("Showing all notes", "Show fewer \u25B4") { expanded = false }
     }
     if (turnedOff > 0 && onRestore != null) {
         FoldRow(if (turnedOff == 1) "1 note is turned off" else "$turnedOff notes are turned off", "Show again", onRestore)
     }
     if (open in active.indices) {
-        HintSheet(active, open, onIndex = { open = it }, onFix = onFix, onDismiss = onDismiss, onClose = { open = -1 })
+        HintSheet(active, open, onIndex = { setOpen(it) }, onFix = onFix, onDismiss = onDismiss, onClose = { setOpen(-1) })
+    }
+}
+
+
+/** A one-line card that floats over the settings for a few seconds when a hint is new. Tapping it opens the details. */
+@Composable
+fun FloatingHint(hint: Hint, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    val warning = hint.level == HintLevel.Warning
+    val ink = if (warning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (warning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
+        shadowElevation = 6.dp,
+        modifier = modifier.fillMaxWidth().clickable(onClick = onOpen),
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (warning) Icons.Filled.Warning else Icons.Filled.Info,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                hint.title.ifEmpty { hint.text },
+                style = MaterialTheme.typography.bodySmall,
+                color = ink,
+                maxLines = 2,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            Text("Details", style = MaterialTheme.typography.labelLarge, color = ink)
+        }
+    }
+}
+
+/** A small count of the hints, shown on the shrunken preview. Red when one of them is a warning. */
+@Composable
+fun HintBadge(count: Int, warning: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val ink = if (warning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (warning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (warning) Icons.Filled.Warning else Icons.Filled.Info,
+                contentDescription = if (warning) "Warnings, tap for details" else "Notes, tap for details",
+                tint = ink,
+                modifier = Modifier.size(16.dp),
+            )
+            Text("$count", style = MaterialTheme.typography.labelMedium, color = ink, modifier = Modifier.padding(start = 4.dp))
+        }
     }
 }

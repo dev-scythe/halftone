@@ -8,6 +8,7 @@ class HalftoneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         FontLibrary.init(this)
+        WhatsNew.ensureInitialised(this)
         // Opening the app (or any widget event) re-arms the minute alarm if it was lost.
         try {
             if (ClockWidgetProvider.hasWidgets(this)) MinuteAlarm.schedule(this)

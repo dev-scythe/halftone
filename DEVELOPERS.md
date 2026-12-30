@@ -240,3 +240,15 @@ Gate: build passes; add a battery on the left and a date below: the clock stays 
 - Tab dots: the editor builds `baseHints` (preview hints plus the shrink hint when it is noticeable) and dots a tab when a non-dismissed hint points at it. The calm "shares its space" note is added only while the Elements tab is open and has no dot.
 - Fit better: `fitBetterFix` offers "move below the clock" (side elements) or "make smaller" (x0.8, min 3%), and only when `measure(after) < measure(before) - 0.02`. `measure` = hidden elements + AM/PM hidden + shrink from `ClockRenderer.report(..., findCostliest = false)` (the new flag skips the costly per-element pass). Applying a fix shows a snackbar with Undo; Undo is dropped as soon as the theme changes again.
 - Best place: `bestSlotsFor` scores the four slots for the open element with `measure`, marks every slot within 0.005 of the lowest, and only when the best and worst differ by 0.03 or more.
+
+## Milestone 4.2.6 (editor space, polish)
+
+- Add an entry to `WhatsNew.entries` with every update; only the foundation exists (first-run init in `HalftoneApp`, `unseen`/`markSeen`), no UI yet.
+- Editor scrolling (`EditorScreen`): one `ScrollState` per tab. A `LaunchedEffect(tab)` watches the scroll value with anchors and thresholds: the Faces tools row (`FacesBar`) hides after 24 dp down and returns after 12 dp up; the preview becomes a strip (`COMPACT_PREVIEW_DP`) after 48 dp down and returns at the top, after 96 dp up, or on a tap. A toggle is skipped when the viewport growth would clamp the scroll position (`maxValue` check) and the anchor is re-read 300 to 350 ms after a toggle, which prevents flicker loops. `PreviewPane` animates its height (`animateDpAsState`, `snap` when `ANIMATOR_DURATION_SCALE` is 0) and derives `progress` to fade the chips and size the widget image.
+- Hints: `HintStack` can be controlled (`openId`/`onOpenId`) so the floating card and the strip badge open its sheet. `FloatingHint` shows a hint that is new (id + level not yet seen) when the list is scrolled away; it waits until no slider is being dragged (`LocalDragReporter`, set by `HSlider`) and for 900 ms, then stays 5 s. Inline cards are not hidden while dragging, because that would move the list under the finger.
+- `SettingsCard(collapsible = true)` folds to its title (state per title via `rememberSaveable`); every card reports its offset to `LocalJumpTargets`, which feeds `JumpBar` (Style tab, shown from four cards).
+- Text masks: `TextMask.build` keeps at least one empty cell between letters (`MIN_GAP_CELLS`, via `fitSpaced` and `Paint.letterSpacing`) and between stacked rows.
+- 7-segment AM / PM: A or P from segments plus an M drawn as two uprights and two slanted strokes (`segmentsBadge`).
+- Halftone analog: `FaceInfo.onSelect` and `Theme.default()` start with Sunflower, gradient 0.8 and fade 0.3 (new widgets and "Reset face" only; saved themes are untouched). Thumbnails use `ThemeEdits.fresh`.
+- Elements tab: types the Rings face already writes (`lineAbove`, `lineBelow`) are left out of the Add list.
+

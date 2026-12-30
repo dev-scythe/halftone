@@ -155,7 +155,7 @@ fun HomeScreen() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 for (face in FaceRegistry.faces) {
-                    val sample = ThemeEdits.withFace(Theme.default(), face)
+                    val sample = ThemeEdits.fresh(face)
                     val bitmap = remember(face.id, light) {
                         renderer.render(sample, 320, 320, RenderEnvFactory.create(context, false, 2f))
                     }

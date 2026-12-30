@@ -8,6 +8,12 @@ import dev.halftoneclock.settings.Theme
 /** Small helpers that change one aspect of a theme and return the new theme. */
 object ThemeEdits {
 
+    /** A new widget's theme with [face] chosen the way the face picker would choose it (used for thumbnails). */
+    fun fresh(face: FaceInfo, variant: String = face.defaultVariant): Theme {
+        val base = Theme.default()
+        return base.copy(clock = face.onSelect(base.clock.copy(face = face.id, variant = variant)))
+    }
+
     /**
      * Switches to a face and variant. Switching to a different face also loads that face's
      * default halftone options; switching only the variant keeps the user's options.

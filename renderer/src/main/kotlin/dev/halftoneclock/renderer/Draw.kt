@@ -195,6 +195,9 @@ internal class CellGrid(val cols: Int, val rows: Int, val cell: Float, val ox: F
 /** Draws the time as text into a small bitmap with one pixel per grid cell and returns the coverage (0..255). */
 internal object TextMask {
 
+    /** The least empty space between two digits, in grid cells. */
+    private const val MIN_GAP_CELLS = 1f
+
     fun stacked(variant: String, area: RectF): Boolean = when (variant) {
         "stacked" -> true
         "inline" -> false
@@ -224,20 +227,30 @@ internal object TextMask {
         val cols = grid.cols.toFloat()
         val rows = grid.rows.toFloat()
         val white = 0xFFFFFFFF.toInt()
+        // The mask has one pixel per grid cell. On a coarse grid the natural space between two digits is
+        // smaller than a cell, so the digits would touch; every letter gets at least one empty cell of room.
+        fun fitSpaced(reference: String, box: RectF) {
+            paint.letterSpacing = 0f
+            fitter.fit(reference, box)
+            repeat(2) {
+                paint.letterSpacing = MIN_GAP_CELLS / paint.textSize
+                fitter.fit(reference, box)
+            }
+        }
         if (stacked) {
             // Each row is fitted into half of the height, then both are placed by their real digit
             // height, so the visible gap between them is [gap] for every font.
             val half = StackedRows.rowShare(gap)
             val box = RectF(cols * 0.1f, rows * 0.06f, cols * 0.9f, rows * (0.06f + half))
-            fitter.fit("00", box)
+            fitSpaced("00", box)
             val ink = Rect()
             paint.getTextBounds("0", 0, 1, ink)
-            val plan = StackedRows.plan(rows.toFloat(), gap, ink.height().toFloat())
+            val plan = StackedRows.plan(rows.toFloat(), gap.coerceAtLeast(MIN_GAP_CELLS * 1.4f / rows), ink.height().toFloat())
             if (part != 2) fitter.drawCentered(canvas, hour, cols / 2f, plan.topCenter, white)
             if (part != 1) fitter.drawCentered(canvas, minute, cols / 2f, plan.bottomCenter, white)
         } else {
             val box = RectF(cols * 0.04f, rows * 0.2f, cols * 0.96f, rows * 0.8f)
-            fitter.fit("00:00", box)
+            fitSpaced("00:00", box)
             if (part == 0) {
                 fitter.drawCentered(canvas, "$hour:$minute", box.centerX(), box.centerY(), white)
             } else {

@@ -27,7 +27,11 @@ data class Theme(
     companion object {
         const val CURRENT_VERSION = 1
 
-        fun default(): Theme = Theme(meta = Meta(name = "Halftone dusk", id = "halftone-dusk"))
+        fun default(): Theme = Theme(
+            meta = Meta(name = "Halftone dusk", id = "halftone-dusk"),
+            // Sunflower with a soft fade toward the rim looks best, so new widgets start with it.
+            clock = Clock(options = FaceOptions(pattern = "sunflower", gradient = 0.8f, fadeOut = 0.3f)),
+        )
     }
 }
 

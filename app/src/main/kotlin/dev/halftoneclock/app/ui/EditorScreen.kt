@@ -33,6 +33,20 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.snapshotFlow
+import android.provider.Settings
+import kotlinx.coroutines.flow.first
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -147,6 +161,22 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
     val snackbar = remember { SnackbarHostState() }
     var fixResult by remember { mutableStateOf<Theme?>(null) }
     var dismissedIds by remember { mutableStateOf(HintPrefs.dismissed(context, widgetId)) }
+    var compactPreview by remember { mutableStateOf(false) }
+    var toolsVisible by remember { mutableStateOf(true) }
+    var sliderDragging by remember { mutableStateOf(false) }
+    var openHintId by remember { mutableStateOf<String?>(null) }
+    var floating by remember { mutableStateOf<Hint?>(null) }
+    var showLooks by remember { mutableStateOf(false) }
+    var looksVersion by remember { mutableStateOf(0) }
+    var managingLook by remember { mutableStateOf<Look?>(null) }
+    val looks = remember(looksVersion, looksRevision) { LookStore.all(context) }
+    // With animations turned off in the phone's settings, nothing in the editor slides or fades.
+    val reduceMotion = remember {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    // Every tab remembers how far it was scrolled.
+    val scrollStates = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState(), rememberScrollState(), rememberScrollState())
+    val jumpTargets = remember { List(TAB_TITLES.size) { JumpTargets() } }
 
     // Undo stays on offer only while nothing else has been changed since the fix.
     LaunchedEffect(theme) {
@@ -251,6 +281,106 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 }
                 score
             }
+
+            // ---- hints
+            val shrinkNote = remember(report0, theme, measure) { shrinkHint(report0, theme, measure) }
+            val baseHints = remember(report0, theme, widgetDp, shrinkNote) {
+                previewHints(report0, theme, widgetDp) +
+                    listOfNotNull(shrinkNote?.takeIf { report0.shrink >= HintWording.NOTICEABLE_SHRINK })
+            }
+            val listed = if (tab == TAB_ELEMENTS && shrinkNote != null && report0.shrink < HintWording.NOTICEABLE_SHRINK) {
+                baseHints + shrinkNote
+            } else {
+                baseHints
+            }
+            val activeList = activeHints(listed, dismissedIds)
+            val applyFix: (HintFix) -> Unit = { fix ->
+                val before = theme
+                val after = fix.change(before)
+                theme = after
+                fixResult = after
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(fix.message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) theme = before
+                }
+            }
+
+            // ---- scrolling: the preview shrinks and the Faces tools slide away while the list moves down
+            val toolsHeightDp = if (tab == 0) FACES_BAR_DP else 0
+            val previewFullDp = previewHeightDp(shapeDp.second)
+            LaunchedEffect(tab, previewFullDp) {
+                val sc = scrollStates[tab]
+                val downPx = with(density) { 24.dp.toPx() }
+                val toolsUpPx = with(density) { 12.dp.toPx() }
+                val previewUpPx = with(density) { 96.dp.toPx() }
+                val toolsPx = with(density) { toolsHeightDp.dp.toPx() }
+                val shrinkPx = with(density) { (previewFullDp - COMPACT_PREVIEW_DP).dp.toPx() }
+                var anchor = sc.value
+                var previewAnchor = sc.value
+                toolsVisible = true
+                snapshotFlow { sc.value }.collect { v ->
+                    if (v <= 8) {
+                        toolsVisible = true
+                        compactPreview = false
+                        anchor = v
+                        previewAnchor = v
+                    } else {
+                        if (toolsVisible) {
+                            if (v - anchor > downPx && v <= sc.maxValue - toolsPx) {
+                                toolsVisible = false
+                                delay(300)
+                                anchor = sc.value
+                            } else if (v < anchor) {
+                                anchor = v
+                            }
+                        } else if (anchor - v > toolsUpPx) {
+                            toolsVisible = true
+                            anchor = v
+                        } else if (v > anchor) {
+                            anchor = v
+                        }
+                        if (!compactPreview) {
+                            if (v - previewAnchor > downPx * 2 && v <= sc.maxValue - shrinkPx - toolsPx) {
+                                compactPreview = true
+                                delay(350)
+                                previewAnchor = sc.value
+                                anchor = sc.value
+                            } else if (v < previewAnchor) {
+                                previewAnchor = v
+                            }
+                        } else if (previewAnchor - v > previewUpPx) {
+                            compactPreview = false
+                            previewAnchor = v
+                        } else if (v > previewAnchor) {
+                            previewAnchor = v
+                        }
+                    }
+                }
+            }
+            for (i in jumpTargets.indices) {
+                jumpTargets[i].onJump = { y -> scope.launch { scrollStates[i].animateScrollTo(y.roundToInt()) } }
+            }
+
+            // ---- a new hint floats over the list for a few seconds when the list is scrolled away from the cards
+            val activeKeys = activeList.joinToString("|") { it.id + it.level.name }
+            val seen = remember { HashSet<String>() }
+            LaunchedEffect(activeKeys, tab) {
+                val fresh = activeList.firstOrNull { (it.id + it.level.name) !in seen }
+                activeList.forEach { seen.add(it.id + it.level.name) }
+                val scrolledAway = scrollStates[tab].value > with(density) { 48.dp.toPx() }
+                if (fresh != null && scrolledAway) {
+                    try {
+                        snapshotFlow { sliderDragging }.first { !it }
+                        delay(900)
+                        floating = fresh
+                        delay(5000)
+                    } finally {
+                        if (floating?.id == fresh.id) floating = null
+                    }
+                }
+            }
+
             PreviewPane(
                 theme = theme,
                 shapeIndex = shapeIndex,
@@ -264,24 +394,13 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 onCycleBackdrop = { backdrop = (backdrop + 1) % BACKDROP_LABELS.size },
                 onPickImage = pickImage,
                 note = previewNote(report0, theme, widgetDp),
+                compact = compactPreview,
+                reduceMotion = reduceMotion,
+                onExpand = { compactPreview = false },
+                badgeCount = activeList.size,
+                badgeWarning = activeList.any { it.level == HintLevel.Warning },
+                onBadge = { openHintId = activeList.firstOrNull()?.id },
             )
-
-            val shrinkNote = remember(report0, theme, measure) { shrinkHint(report0, theme, measure) }
-            val baseHints = remember(report0, theme, widgetDp, shrinkNote) {
-                previewHints(report0, theme, widgetDp) +
-                    listOfNotNull(shrinkNote?.takeIf { report0.shrink >= HintWording.NOTICEABLE_SHRINK })
-            }
-            val applyFix: (HintFix) -> Unit = { fix ->
-                val before = theme
-                val after = fix.change(before)
-                theme = after
-                fixResult = after
-                scope.launch {
-                    snackbar.currentSnackbarData?.dismiss()
-                    val result = snackbar.showSnackbar(fix.message, actionLabel = "Undo", duration = SnackbarDuration.Long)
-                    if (result == SnackbarResult.ActionPerformed) theme = before
-                }
-            }
 
             Row(
                 modifier = Modifier
@@ -332,73 +451,109 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 }
             }
 
-            val report = report0
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 16.dp),
+            AnimatedVisibility(
+                visible = tab == 0 && toolsVisible,
+                enter = if (reduceMotion) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+                exit = if (reduceMotion) ExitTransition.None else slideOutVertically { -it } + fadeOut(),
             ) {
-                val listed = if (tab == TAB_ELEMENTS && shrinkNote != null && report.shrink < HintWording.NOTICEABLE_SHRINK) {
-                    baseHints + shrinkNote
-                } else {
-                    baseHints
-                }
-                HintStack(
-                    hints = listed,
-                    dismissed = dismissedIds,
-                    onFix = applyFix,
-                    onDismiss = { h ->
-                        HintPrefs.dismiss(context, widgetId, h.id)
-                        dismissedIds = dismissedIds + h.id
-                    },
-                    onRestore = {
-                        HintPrefs.restoreAll(context, widgetId)
-                        dismissedIds = emptySet()
+                FacesBar(
+                    lookCount = looks.size,
+                    onLooks = { showLooks = true },
+                    onSave = { showSaveLook = true },
+                    onReset = {
+                        val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
+                        if (face != null) {
+                            val c = theme.clock
+                            val fresh = face.onSelect(Clock(face = face.id, variant = c.variant))
+                            theme = theme.copy(
+                                clock = fresh.copy(
+                                    dotColor = c.dotColor, markerColor = c.markerColor,
+                                    textColor = c.textColor, font = c.font,
+                                ),
+                            )
+                        }
                     },
                 )
-                when (tab) {
-                    0 -> FacesTab(
-                        theme, light,
-                        onPick = { f, v -> pickFace(f, v) },
-                        looksRevision = looksRevision,
-                        onSaveLook = { showSaveLook = true },
-                        onApplyLook = { look ->
-                            theme = look.theme.copy(faces = theme.faces)
-                            appliedLookId = look.id
-                        },
-                        onReset = {
-                            val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
-                            if (face != null) {
-                                val c = theme.clock
-                                val fresh = face.onSelect(Clock(face = face.id, variant = c.variant))
-                                theme = theme.copy(
-                                    clock = fresh.copy(
-                                        dotColor = c.dotColor, markerColor = c.markerColor,
-                                        textColor = c.textColor, font = c.font,
-                                    ),
-                                )
-                            }
-                        },
-                    )
-                    1 -> StyleTab(theme) { theme = it }
-                    2 -> ExtrasTab(theme, report.hiddenElements, measure) { theme = it }
-                    3 -> ContainerTab(theme) { theme = it }
-                    else -> BehaviorTab(
-                        theme = theme,
-                        hasImage = image != null,
-                        onPickImage = pickImage,
-                        onClearImage = {
-                            PreviewBackdrop.clear(context)
-                            imageNonce++
-                        },
-                    ) { theme = it }
+            }
+
+            val report = report0
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollStates[tab])
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 16.dp),
+                ) {
+                    CompositionLocalProvider(
+                        LocalJumpTargets provides jumpTargets[tab],
+                        LocalDragReporter provides { sliderDragging = it },
+                    ) {
+                        HintStack(
+                            hints = listed,
+                            dismissed = dismissedIds,
+                            onFix = applyFix,
+                            onDismiss = { h ->
+                                HintPrefs.dismiss(context, widgetId, h.id)
+                                dismissedIds = dismissedIds + h.id
+                            },
+                            onRestore = {
+                                HintPrefs.restoreAll(context, widgetId)
+                                dismissedIds = emptySet()
+                            },
+                            openId = openHintId,
+                            onOpenId = { openHintId = it },
+                        )
+                        when (tab) {
+                            0 -> FacesTab(theme, light, onPick = { f, v -> pickFace(f, v) })
+                            1 -> StyleTab(theme) { theme = it }
+                            2 -> ExtrasTab(theme, report.hiddenElements, measure) { theme = it }
+                            3 -> ContainerTab(theme) { theme = it }
+                            else -> BehaviorTab(
+                                theme = theme,
+                                hasImage = image != null,
+                                onPickImage = pickImage,
+                                onClearImage = {
+                                    PreviewBackdrop.clear(context)
+                                    imageNonce++
+                                },
+                            ) { theme = it }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = floating != null,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+                    enter = if (reduceMotion) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+                    exit = if (reduceMotion) ExitTransition.None else slideOutVertically { -it } + fadeOut(),
+                ) {
+                    val card = floating
+                    if (card != null) {
+                        FloatingHint(card) {
+                            openHintId = card.id
+                            floating = null
+                        }
+                    }
                 }
             }
         }
     }
+    }
+
+    if (showLooks) {
+        LooksSheet(
+            looks = looks,
+            onApply = { look ->
+                theme = look.theme.copy(faces = theme.faces)
+                appliedLookId = look.id
+                showLooks = false
+            },
+            onManage = { managingLook = it },
+            onDismiss = { showLooks = false },
+        )
+    }
+    managingLook?.let { look ->
+        LookManageSheet(look, onChanged = { looksVersion++ }, onDismiss = { managingLook = null })
     }
 
     if (showSaveLook) {
@@ -454,6 +609,10 @@ private fun FaceSwitchSheet(faceName: String, onKeep: () -> Unit, onDiscard: () 
 
 // ---------------------------------------------------------------- preview
 
+/** The height of the preview when the settings list is scrolled down, and the height of the Faces tools row. */
+private const val COMPACT_PREVIEW_DP = 96
+private const val FACES_BAR_DP = 56
+
 /** The height of the preview card in dp for a widget of height [dh]. */
 private fun previewHeightDp(dh: Int): Int = (dh + 88).coerceIn(218, 348)
 
@@ -498,6 +657,12 @@ private fun PreviewPane(
     onCycleBackdrop: () -> Unit,
     onPickImage: () -> Unit,
     note: String? = null,
+    compact: Boolean = false,
+    reduceMotion: Boolean = false,
+    onExpand: () -> Unit = {},
+    badgeCount: Int = 0,
+    badgeWarning: Boolean = false,
+    onBadge: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val renderer = remember { ClockRenderer() }
@@ -533,17 +698,25 @@ private fun PreviewPane(
         else -> Modifier
     }
 
-    // Tall for big widgets, so the clock can be shown at its real size.
+    // Tall for big widgets, so the clock can be shown at its real size; a thin strip while the list is scrolled.
     val previewHeight = previewHeightDp(dh)
+    val animatedHeight by animateDpAsState(
+        targetValue = (if (compact) COMPACT_PREVIEW_DP else previewHeight).dp,
+        animationSpec = if (reduceMotion) snap<Dp>() else tween<Dp>(220),
+        label = "previewHeight",
+    )
+    // 1 at full height, 0 as a strip.
+    val progress = ((animatedHeight.value - COMPACT_PREVIEW_DP) / (previewHeight - COMPACT_PREVIEW_DP).coerceAtLeast(1)).coerceIn(0f, 1f)
     val showPicture = backdrop == 2 && image != null
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .height(previewHeight.dp)
+            .height(animatedHeight)
             .clip(RoundedCornerShape(24.dp))
-            .then(backdropModifier),
+            .then(backdropModifier)
+            .then(if (compact) Modifier.clickable(onClick = onExpand) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (showPicture && image != null) {
@@ -578,7 +751,7 @@ private fun PreviewPane(
 
         // The clock at its real size, only shrunk when it would not fit.
         val availW = maxWidth - 24.dp
-        val availH = (previewHeight - 68).dp
+        val availH = (animatedHeight.value - (16f + 52f * progress)).dp
         val fit = min(1f, min(availW.value / dw, availH.value / dh))
         Image(
             bitmap = bitmap.asImageBitmap(),
@@ -586,7 +759,7 @@ private fun PreviewPane(
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = (12f + ((availH.value - dh * fit) / 2f).coerceAtLeast(0f)).dp)
+                .padding(top = ((8f + 4f * progress) + ((availH.value - dh * fit) / 2f).coerceAtLeast(0f)).dp)
                 .size((dw * fit).dp, (dh * fit).dp),
         )
         var hintVisible by remember { mutableStateOf(true) }
@@ -598,7 +771,7 @@ private fun PreviewPane(
             }
         }
         AnimatedVisibility(
-            visible = showPicture && hintVisible,
+            visible = showPicture && hintVisible && progress > 0.9f,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 50.dp),
         ) {
             Text(
@@ -610,7 +783,15 @@ private fun PreviewPane(
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
-        if (note != null) {
+        if (compact && badgeCount > 0) {
+            HintBadge(
+                count = badgeCount,
+                warning = badgeWarning,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                onClick = onBadge,
+            )
+        }
+        if (note != null && progress > 0.9f) {
             Text(
                 note,
                 style = MaterialTheme.typography.labelSmall,
@@ -622,10 +803,11 @@ private fun PreviewPane(
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        Row(
+        if (progress > 0.05f) Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 8.dp),
+                .padding(bottom = 8.dp)
+                .alpha(progress),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val colors = AssistChipDefaults.assistChipColors(
@@ -643,41 +825,97 @@ private fun PreviewPane(
 
 // ---------------------------------------------------------------- faces
 
+/** A row of chips that scrolls the list to a card; shown once the tab has a few cards. */
+@Composable
+private fun JumpBar() {
+    val targets = LocalJumpTargets.current ?: return
+    val density = LocalDensity.current
+    val names = targets.offsets.entries.sortedBy { it.value }.map { it.key }
+    if (names.size < 4) return
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (name in names) {
+            AssistChip(
+                onClick = { targets.onJump((targets.offsets[name] ?: 0f) - with(density) { 8.dp.toPx() }) },
+                label = { Text(name) },
+            )
+        }
+    }
+}
+
+/** The row of tools at the top of the Faces tab; it slides away while the list is scrolled down. */
+@Composable
+private fun FacesBar(lookCount: Int, onLooks: () -> Unit, onSave: () -> Unit, onReset: () -> Unit) {
+    val pad = PaddingValues(horizontal = 8.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(onClick = onLooks, contentPadding = pad, modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)) {
+            Text(if (lookCount > 0) "My Looks ($lookCount) \u25BE" else "My Looks \u25BE", maxLines = 1, softWrap = false)
+        }
+        OutlinedButton(onClick = onSave, contentPadding = pad, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Text("Save as look", maxLines = 1, softWrap = false)
+        }
+        OutlinedButton(onClick = onReset, contentPadding = pad, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Text("Reset face", maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** The saved looks in a bottom sheet: tap to use one, press and hold to rename or delete it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LooksSheet(looks: List<Look>, onApply: (Look) -> Unit, onManage: (Look) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, scrimColor = Color.Transparent) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+        ) {
+            Text("My Looks", style = MaterialTheme.typography.titleMedium)
+            if (looks.isEmpty()) {
+                Text(
+                    "Nothing is saved yet. Use Save as look to keep how this widget looks now.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else {
+                Text(
+                    "Tap one to use it on this widget. Press and hold one to rename or delete it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (row in looks.chunked(3)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (look in row) ThemeCard(look.theme, look.name, onLongClick = { onManage(look) }) { onApply(look) }
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp)) { Text("Close") }
+        }
+    }
+}
+
 @Composable
 private fun FacesTab(
     theme: Theme,
     light: Boolean,
     onPick: (FaceInfo, String) -> Unit,
-    looksRevision: Int,
-    onSaveLook: () -> Unit,
-    onApplyLook: (Look) -> Unit,
-    onReset: () -> Unit,
 ) {
     val context = LocalContext.current
-    var looksVersion by remember { mutableStateOf(0) }
-    val looks = remember(looksVersion, looksRevision) { LookStore.all(context) }
-    var managing by remember { mutableStateOf<Look?>(null) }
-    managing?.let { LookManageSheet(it, onChanged = { looksVersion++ }, onDismiss = { managing = null }) }
     val renderer = remember { ClockRenderer() }
     val env = remember(light) { RenderEnvFactory.create(context, light, 2f) }
 
-    if (looks.isNotEmpty()) {
-        SettingsCard("My Looks", subtitle = "Tap one to use it on this widget. Press and hold one to rename or delete it.") {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (look in looks) ThemeCard(look.theme, look.name, onLongClick = { managing = look }) { onApplyLook(look) }
-            }
-        }
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedButton(onClick = onSaveLook, modifier = Modifier.weight(1f)) { Text("Save as a look") }
-        OutlinedButton(onClick = onReset, modifier = Modifier.weight(1f)) { Text("Reset this face") }
-    }
     for (face in FaceRegistry.faces) {
         val customized = face.id in theme.faces || (theme.clock.face == face.id && run {
             val c = theme.clock
@@ -696,7 +934,7 @@ private fun FacesTab(
                     for (variant in pair) {
                         val selected = theme.clock.face == face.id && theme.clock.variant == variant.id
                         // Each thumbnail shows the variant's own look; only your colors and font carry over.
-                        val own = ThemeEdits.withFace(Theme.default(), face, variant.id)
+                        val own = ThemeEdits.fresh(face, variant.id)
                         val sample = own.copy(
                             container = null,
                             elements = emptyList(),
@@ -823,7 +1061,8 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     val systemColors = clock.useSystemColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val isFlip = "cards" in caps
 
-    SettingsCard("Variant") {
+    JumpBar()
+    SettingsCard("Variant", collapsible = true) {
         ChipRow(
             options = face.variants.map { it.id to it.label },
             selected = clock.variant,
@@ -833,7 +1072,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
 
     // With no container, Material You colors replace the ones set here. Say so, and offer a way out.
     val overridden = systemColors && theme.container == null && !isFlip
-    SettingsCard("Colors", subtitle = "Pick a ready-made scheme, or set each color yourself.") {
+    SettingsCard("Colors", collapsible = true, subtitle = "Pick a ready-made scheme, or set each color yourself.") {
         if (overridden) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -891,7 +1130,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
 
     // Segment display settings.
     if ("segments" in caps) {
-        SettingsCard("Segments") {
+        SettingsCard("Segments", collapsible = true) {
             LabeledSlider("Thickness", clock.options.segThickness, 0.08f..0.3f, "%.0f%%".format(clock.options.segThickness * 100f), default = 0.16f) {
                 onChange(theme.copy(clock = clock.copy(options = clock.options.copy(segThickness = it))))
             }
@@ -907,7 +1146,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("digitSize" in caps) {
-        SettingsCard("Digit sizes", subtitle = "Hours and minutes can have different sizes. They share a bottom line.") {
+        SettingsCard("Digit sizes", collapsible = true, subtitle = "Hours and minutes can have different sizes. They share a bottom line.") {
             val scale = clock.options.minuteScale
             val mode = when {
                 scale in 0.95f..1.05f -> "equal"
@@ -941,7 +1180,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("outline" in caps || "dialFill" in caps || "markerOffset" in caps) {
-        SettingsCard("Dial", subtitle = "The circle and background of the Minimal face.") {
+        SettingsCard("Dial", collapsible = true, subtitle = "The circle and background of the Minimal face.") {
             if ("outline" in caps) {
                 SwitchRow(
                     title = "Outline circle",
@@ -986,7 +1225,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("rowGap" in caps && clock.variant != "inline") {
-        SettingsCard("Row spacing", subtitle = "The gap between the hours and the minutes when they are stacked.") {
+        SettingsCard("Row spacing", collapsible = true, subtitle = "The gap between the hours and the minutes when they are stacked.") {
             LabeledSlider(
                 "Gap", clock.options.rowGap, 0.02f..0.16f,
                 "%.0f%%".format(clock.options.rowGap * 100f), default = 0.06f,
@@ -1002,7 +1241,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if (face.id in MINUTE_COLOR_FACES) {
-        SettingsCard("Minute color", subtitle = "Give the minutes their own color.") {
+        SettingsCard("Minute color", collapsible = true, subtitle = "Give the minutes their own color.") {
             val own = clock.minuteColor
             SwitchRow(
                 title = "Same color as the hours",
@@ -1025,7 +1264,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("ampm" in caps) {
-        SettingsCard("AM / PM", subtitle = if ("ringLines" in caps) "A small AM or PM inside the rings, with the lines below." else "A small AM or PM next to the digits.") {
+        SettingsCard("AM / PM", collapsible = true, subtitle = if ("ringLines" in caps) "A small AM or PM inside the rings, with the lines below." else "A small AM or PM next to the digits.") {
             val ampm = clock.ampm
             fun edit(a: dev.halftoneclock.settings.AmPm) = onChange(theme.copy(clock = clock.copy(ampm = a)))
             SwitchRow(title = "Show AM / PM", checked = ampm.enabled, onChecked = { edit(ampm.copy(enabled = it)) })
@@ -1086,7 +1325,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if (caps.any { it.startsWith("dot") || it == "clarity" || it == "resolution" }) {
-        SettingsCard("Dots") {
+        SettingsCard("Dots", collapsible = true) {
             if ("dotShape" in caps) {
                 ChipRow(
                     options = listOf("circle" to "Circle", "square" to "Square", "diamond" to "Diamond", "ring" to "Ring"),
@@ -1190,7 +1429,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("fade" in caps) {
-        SettingsCard("Fade out", subtitle = "Makes the dots fade away. The hour markers stay solid.") {
+        SettingsCard("Fade out", collapsible = true, subtitle = "Makes the dots fade away. The hour markers stay solid.") {
             LabeledSlider("Amount", clock.options.fadeOut, 0f..1f, "%.0f%%".format(clock.options.fadeOut * 100f), default = 0f) {
                 onChange(theme.copy(clock = clock.copy(options = clock.options.copy(fadeOut = it))))
             }
@@ -1210,7 +1449,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("shadow" in caps) {
-        SettingsCard("Readability") {
+        SettingsCard("Readability", collapsible = true) {
             LabeledSlider("Soft shadow", clock.options.shadow, 0f..1f, "%.0f%%".format(clock.options.shadow * 100f), default = 0f) {
                 onChange(theme.copy(clock = clock.copy(options = clock.options.copy(shadow = it))))
             }
@@ -1223,7 +1462,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("ringWidth" in caps) {
-        SettingsCard("Rings") {
+        SettingsCard("Rings", collapsible = true) {
             LabeledSlider("Ring thickness", clock.options.ringWidth, 0.02f..0.12f, "%.1f%%".format(clock.options.ringWidth * 100f), default = 0.05f) {
                 onChange(theme.copy(clock = clock.copy(options = clock.options.copy(ringWidth = it))))
             }
@@ -1231,7 +1470,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("markers" in caps) {
-        SettingsCard("Hour markers") {
+        SettingsCard("Hour markers", collapsible = true) {
             SegmentedRow(
                 options = listOf("dots" to "Dots", "bars" to "Bars", "numerals" to "Numbers", "none" to "None"),
                 selected = clock.markerStyle,
@@ -1246,7 +1485,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("hands" in caps) {
-        SettingsCard("Hands") {
+        SettingsCard("Hands", collapsible = true) {
             ChipRow(
                 options = listOf("rounded" to "Rounded", "tapered" to "Tapered", "needle" to "Needle", "bar" to "Bar"),
                 selected = clock.hands.style,
@@ -1275,7 +1514,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     }
 
     if ("leadingZero" in caps || "date" in caps) {
-        SettingsCard("Time") {
+        SettingsCard("Time", collapsible = true) {
             if ("leadingZero" in caps) {
                 SwitchRow(
                     title = "Leading zero",

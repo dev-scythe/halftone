@@ -31,7 +31,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.OutlinedTextField
@@ -78,27 +83,69 @@ fun SectionTitle(text: String) {
     )
 }
 
-/** A rounded group of related settings with a heading. */
+/**
+ * Where the cards of the open tab sit in the scrolling list, so a row of "jump to" chips can scroll to them.
+ * [onJump] is set by the editor, which owns the scroll state.
+ */
+class JumpTargets {
+    val offsets = mutableStateMapOf<String, Float>()
+    var onJump: (Float) -> Unit = {}
+
+    fun report(name: String, y: Float) {
+        if (offsets[name] != y) offsets[name] = y
+    }
+}
+
+val LocalJumpTargets = compositionLocalOf<JumpTargets?> { null }
+
+/** Told when a slider starts and stops being dragged, so other parts of the editor can wait. */
+val LocalDragReporter = compositionLocalOf<(Boolean) -> Unit> { {} }
+
+/**
+ * A rounded group of related settings with a heading. With [collapsible] the heading is a button that folds
+ * the card down to its title; the choice is remembered for the card's title.
+ */
 @Composable
-fun SettingsCard(title: String, subtitle: String? = null, content: @Composable () -> Unit) {
+fun SettingsCard(title: String, subtitle: String? = null, collapsible: Boolean = false, content: @Composable () -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(true) }
+    val targets = LocalJumpTargets.current
+    val expanded = !collapsible || open
+    DisposableEffect(title, targets) { onDispose { targets?.offsets?.remove(title) } }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 12.dp)
+            .onGloballyPositioned { targets?.report(title, it.positionInParent().y) },
     ) {
         Column(modifier = Modifier.animateContentSize().padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (collapsible) Modifier.clickable { open = !open } else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                if (collapsible) {
+                    Text(
+                        if (open) "\u25B4" else "\u25BE",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Column(modifier = Modifier.padding(top = 8.dp)) { content() }
+            if (expanded) {
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Column(modifier = Modifier.padding(top = 8.dp)) { content() }
+            }
         }
     }
 }
@@ -163,6 +210,7 @@ fun HSlider(
     val change by rememberUpdatedState(onChange)
     var widthPx by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
+    val reportDrag = LocalDragReporter.current
     val density = LocalDensity.current
     val thumbR = with(density) { 11.dp.toPx() }
     val trackH = with(density) { 8.dp.toPx() }
@@ -188,9 +236,10 @@ fun HSlider(
                     onDragStart = {
                         acc = current
                         dragging = true
+                        reportDrag(true)
                     },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
+                    onDragEnd = { dragging = false; reportDrag(false) },
+                    onDragCancel = { dragging = false; reportDrag(false) },
                 ) { pointerChange, dragAmount ->
                     pointerChange.consume()
                     acc = (acc + dragAmount / usable * span).coerceIn(range.start, range.endInclusive)

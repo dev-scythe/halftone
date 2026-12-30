@@ -100,7 +100,7 @@ object FaceRegistry {
                 ColorRoleInfo("accent", "Center dot", "The small dot where the hands meet"),
             ),
             // The minute hand stops short of the hour markers so its tip never sits on one.
-            onSelect = { handLengths(haloAlpha(it.copy(options = FaceOptions()), 0.55f), 0.25f, 0.36f) },
+            onSelect = { handLengths(haloAlpha(it.copy(options = FaceOptions(pattern = "sunflower", gradient = 0.8f, fadeOut = 0.3f)), 0.55f), 0.25f, 0.36f) },
         ),
         FaceInfo(
             id = "halftone-digital",

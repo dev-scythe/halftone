@@ -584,7 +584,7 @@ internal object InfoElements {
         )
     }
 
-    // ---- 7-segment letters: A and P in segments, M as two joined arches, like an LCD watch
+    // ---- 7-segment letters: A and P in segments, M with two uprights and two slanted strokes
 
     private fun segmentsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float): Badge? {
         val ampm = theme.clock.ampm
@@ -595,7 +595,9 @@ internal object InfoElements {
             val t = (h * opt.segThickness * 1.1f).coerceIn(h * 0.1f, h * 0.2f)
             val w = h * 0.55f
             val between = t * 1.3f
-            val totalW = 3f * w + 2f * between
+            // The M is wider than a digit: two uprights and two slanted strokes that meet in the middle.
+            val mWidth = w * 1.35f
+            val totalW = w + between + mWidth
             val spot = marginSpot(area, theme, env, face, ampm.position, totalW, h, gap, false) ?: continue
             val lit = (ampm.color ?: theme.clock.dotColor).toArgb()
             val ghost = theme.clock.markerColor.toArgb(opt.ghost)
@@ -604,7 +606,6 @@ internal object InfoElements {
             val draw: (Canvas) -> Unit = { canvas ->
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
                 val first = if (text.startsWith("A")) "abcefg" else "abefg"
-                val glyphs = listOf(first, "abcef", "abcef")
                 canvas.save()
                 canvas.translate(spot.cx, spot.cy)
                 canvas.skew(-slant, 0f)
@@ -612,24 +613,37 @@ internal object InfoElements {
                 val x0 = spot.cx - totalW / 2f
                 val y0 = spot.cy - h / 2f
                 val half = h / 2f
-                for ((i, segs) in glyphs.withIndex()) {
-                    val gx = x0 + i * (w + between)
-                    val rects = mapOf(
-                        'a' to RectF(gx + t * 0.6f, y0, gx + w - t * 0.6f, y0 + t),
-                        'g' to RectF(gx + t * 0.6f, y0 + half - t / 2f, gx + w - t * 0.6f, y0 + half + t / 2f),
-                        'd' to RectF(gx + t * 0.6f, y0 + h - t, gx + w - t * 0.6f, y0 + h),
-                        'f' to RectF(gx, y0 + t * 0.6f, gx + t, y0 + half - t * 0.1f),
-                        'b' to RectF(gx + w - t, y0 + t * 0.6f, gx + w, y0 + half - t * 0.1f),
-                        'e' to RectF(gx, y0 + half + t * 0.1f, gx + t, y0 + h - t * 0.6f),
-                        'c' to RectF(gx + w - t, y0 + half + t * 0.1f, gx + w, y0 + h - t * 0.6f),
-                    )
-                    if (showGhost) {
-                        paint.color = ghost
-                        for (r in rects.values) canvas.drawRoundRect(r, t / 2f, t / 2f, paint)
-                    }
-                    paint.color = lit
-                    for (c in segs) rects[c]?.let { canvas.drawRoundRect(it, t / 2f, t / 2f, paint) }
+                val gx = x0
+                val rects = mapOf(
+                    'a' to RectF(gx + t * 0.6f, y0, gx + w - t * 0.6f, y0 + t),
+                    'g' to RectF(gx + t * 0.6f, y0 + half - t / 2f, gx + w - t * 0.6f, y0 + half + t / 2f),
+                    'd' to RectF(gx + t * 0.6f, y0 + h - t, gx + w - t * 0.6f, y0 + h),
+                    'f' to RectF(gx, y0 + t * 0.6f, gx + t, y0 + half - t * 0.1f),
+                    'b' to RectF(gx + w - t, y0 + t * 0.6f, gx + w, y0 + half - t * 0.1f),
+                    'e' to RectF(gx, y0 + half + t * 0.1f, gx + t, y0 + h - t * 0.6f),
+                    'c' to RectF(gx + w - t, y0 + half + t * 0.1f, gx + w, y0 + h - t * 0.6f),
+                )
+                if (showGhost) {
+                    paint.color = ghost
+                    for (r in rects.values) canvas.drawRoundRect(r, t / 2f, t / 2f, paint)
                 }
+                paint.color = lit
+                for (c in first) rects[c]?.let { canvas.drawRoundRect(it, t / 2f, t / 2f, paint) }
+
+                // The M.
+                val mx = x0 + w + between
+                canvas.drawRoundRect(RectF(mx, y0, mx + t, y0 + h), t / 2f, t / 2f, paint)
+                canvas.drawRoundRect(RectF(mx + mWidth - t, y0, mx + mWidth, y0 + h), t / 2f, t / 2f, paint)
+                val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = t
+                    strokeCap = Paint.Cap.ROUND
+                    color = lit
+                }
+                val midX = mx + mWidth / 2f
+                val midY = y0 + h * 0.58f
+                canvas.drawLine(mx + t * 0.5f, y0 + t * 0.5f, midX, midY, stroke)
+                canvas.drawLine(mx + mWidth - t * 0.5f, y0 + t * 0.5f, midX, midY, stroke)
                 canvas.restore()
             }
             return Badge(spot.faceArea, h, draw)
