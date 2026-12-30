@@ -521,19 +521,13 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                         }
                     }
                 }
-                AnimatedVisibility(
-                    visible = floating != null,
+                FloatingHintHost(
+                    hint = floating,
+                    reduceMotion = reduceMotion,
                     modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 8.dp),
-                    enter = if (reduceMotion) EnterTransition.None else slideInVertically { -it } + fadeIn(),
-                    exit = if (reduceMotion) ExitTransition.None else slideOutVertically { -it } + fadeOut(),
-                ) {
-                    val card = floating
-                    if (card != null) {
-                        FloatingHint(card) {
-                            openHintId = card.id
-                            floating = null
-                        }
-                    }
+                ) { card ->
+                    openHintId = card.id
+                    floating = null
                 }
             }
         }
@@ -824,6 +818,22 @@ private fun PreviewPane(
 }
 
 // ---------------------------------------------------------------- faces
+
+/**
+ * The floating hint with its slide and fade. It is a function of its own so that the plain
+ * AnimatedVisibility is used; inside the editor's Column the compiler would pick the Column version.
+ */
+@Composable
+private fun FloatingHintHost(hint: Hint?, reduceMotion: Boolean, modifier: Modifier, onOpen: (Hint) -> Unit) {
+    AnimatedVisibility(
+        visible = hint != null,
+        modifier = modifier,
+        enter = if (reduceMotion) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+        exit = if (reduceMotion) ExitTransition.None else slideOutVertically { -it } + fadeOut(),
+    ) {
+        if (hint != null) FloatingHint(hint) { onOpen(hint) }
+    }
+}
 
 /** A row of chips that scrolls the list to a card; shown once the tab has a few cards. */
 @Composable
