@@ -195,8 +195,11 @@ internal class CellGrid(val cols: Int, val rows: Int, val cell: Float, val ox: F
 /** Draws the time as text into a small bitmap with one pixel per grid cell and returns the coverage (0..255). */
 internal object TextMask {
 
-    /** The least empty space between two digits, in grid cells. */
-    private const val MIN_GAP_CELLS = 1f
+    /**
+     * The least empty space between two digits, in grid cells. Two cells keep the digits apart even when the
+     * faint background dots fill the gap; very fine grids get a little less, because a cell is tiny there.
+     */
+    private fun minGapCells(grid: CellGrid): Float = if (grid.cols <= 80) 2f else 1.5f
 
     fun stacked(variant: String, area: RectF): Boolean = when (variant) {
         "stacked" -> true
@@ -227,13 +230,14 @@ internal object TextMask {
         val cols = grid.cols.toFloat()
         val rows = grid.rows.toFloat()
         val white = 0xFFFFFFFF.toInt()
+        val minGap = minGapCells(grid)
         // The mask has one pixel per grid cell. On a coarse grid the natural space between two digits is
         // smaller than a cell, so the digits would touch; every letter gets at least one empty cell of room.
         fun fitSpaced(reference: String, box: RectF) {
             paint.letterSpacing = 0f
             fitter.fit(reference, box)
             repeat(2) {
-                paint.letterSpacing = MIN_GAP_CELLS / paint.textSize
+                paint.letterSpacing = minGap / paint.textSize
                 fitter.fit(reference, box)
             }
         }
@@ -245,23 +249,30 @@ internal object TextMask {
             fitSpaced("00", box)
             val ink = Rect()
             paint.getTextBounds("0", 0, 1, ink)
-            val plan = StackedRows.plan(rows.toFloat(), gap.coerceAtLeast(MIN_GAP_CELLS * 1.4f / rows), ink.height().toFloat())
+            val plan = StackedRows.plan(rows.toFloat(), gap.coerceAtLeast(minGap * 1.4f / rows), ink.height().toFloat())
             if (part != 2) fitter.drawCentered(canvas, hour, cols / 2f, plan.topCenter, white)
             if (part != 1) fitter.drawCentered(canvas, minute, cols / 2f, plan.bottomCenter, white)
         } else {
             val box = RectF(cols * 0.04f, rows * 0.2f, cols * 0.96f, rows * 0.8f)
             fitSpaced("00:00", box)
-            if (part == 0) {
-                fitter.drawCentered(canvas, "$hour:$minute", box.centerX(), box.centerY(), white)
-            } else {
-                // Draw the pieces where they sit in the whole text.
-                val left = box.centerX() - paint.measureText("$hour:$minute") / 2f
-                val hourWidth = paint.measureText("$hour:")
-                if (part == 1) {
-                    fitter.drawCentered(canvas, "$hour:", left + hourWidth / 2f, box.centerY(), white)
-                } else {
-                    fitter.drawCentered(canvas, minute, left + hourWidth + paint.measureText(minute) / 2f, box.centerY(), white)
-                }
+            // The colon is drawn as two round dots, not with the font's colon: a font colon is two wide
+            // bars, which on a coarse grid read as an equals sign. It keeps the width the font gives it.
+            val hourWidth = paint.measureText(hour)
+            val colonWidth = paint.measureText(":")
+            val minuteWidth = paint.measureText(minute)
+            val left = box.centerX() - (hourWidth + colonWidth + minuteWidth) / 2f
+            if (part != 2) fitter.drawCentered(canvas, hour, left + hourWidth / 2f, box.centerY(), white)
+            if (part != 1) fitter.drawCentered(canvas, minute, left + hourWidth + colonWidth + minuteWidth / 2f, box.centerY(), white)
+            if (part != 2) {
+                val ink = Rect()
+                paint.getTextBounds("0", 0, 1, ink)
+                val digitH = ink.height().toFloat()
+                val radius = max(digitH * 0.075f, 1.2f)
+                val cx = left + hourWidth + colonWidth / 2f
+                paint.style = Paint.Style.FILL
+                paint.color = white
+                canvas.drawCircle(cx, box.centerY() - digitH * 0.2f, radius, paint)
+                canvas.drawCircle(cx, box.centerY() + digitH * 0.2f, radius, paint)
             }
         }
         val pixels = IntArray(grid.cols * grid.rows)

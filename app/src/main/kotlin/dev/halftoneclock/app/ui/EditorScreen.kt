@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.rememberScrollState
@@ -64,9 +65,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import dev.halftoneclock.settings.Clock
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -161,8 +165,13 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
     val snackbar = remember { SnackbarHostState() }
     var fixResult by remember { mutableStateOf<Theme?>(null) }
     var dismissedIds by remember { mutableStateOf(HintPrefs.dismissed(context, widgetId)) }
-    var compactPreview by remember { mutableStateOf(false) }
-    var toolsVisible by remember { mutableStateOf(true) }
+    // The preview has two sizes, chosen with the button on its corner; the choice is kept for next time.
+    val editorPrefs = remember { context.getSharedPreferences("editor_prefs", android.content.Context.MODE_PRIVATE) }
+    var compactPreview by remember { mutableStateOf(editorPrefs.getBoolean("compact_preview", false)) }
+    val setCompact: (Boolean) -> Unit = { value ->
+        compactPreview = value
+        editorPrefs.edit().putBoolean("compact_preview", value).apply()
+    }
     var sliderDragging by remember { mutableStateOf(false) }
     var openHintId by remember { mutableStateOf<String?>(null) }
     var floating by remember { mutableStateOf<Hint?>(null) }
@@ -306,58 +315,6 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 }
             }
 
-            // ---- scrolling: the preview shrinks and the Faces tools slide away while the list moves down
-            val toolsHeightDp = if (tab == 0) FACES_BAR_DP else 0
-            val previewFullDp = previewHeightDp(shapeDp.second)
-            LaunchedEffect(tab, previewFullDp) {
-                val sc = scrollStates[tab]
-                val downPx = with(density) { 24.dp.toPx() }
-                val toolsUpPx = with(density) { 12.dp.toPx() }
-                val previewUpPx = with(density) { 96.dp.toPx() }
-                val toolsPx = with(density) { toolsHeightDp.dp.toPx() }
-                val shrinkPx = with(density) { (previewFullDp - COMPACT_PREVIEW_DP).dp.toPx() }
-                var anchor = sc.value
-                var previewAnchor = sc.value
-                toolsVisible = true
-                snapshotFlow { sc.value }.collect { v ->
-                    if (v <= 8) {
-                        toolsVisible = true
-                        compactPreview = false
-                        anchor = v
-                        previewAnchor = v
-                    } else {
-                        if (toolsVisible) {
-                            if (v - anchor > downPx && v <= sc.maxValue - toolsPx) {
-                                toolsVisible = false
-                                delay(300)
-                                anchor = sc.value
-                            } else if (v < anchor) {
-                                anchor = v
-                            }
-                        } else if (anchor - v > toolsUpPx) {
-                            toolsVisible = true
-                            anchor = v
-                        } else if (v > anchor) {
-                            anchor = v
-                        }
-                        if (!compactPreview) {
-                            if (v - previewAnchor > downPx * 2 && v <= sc.maxValue - shrinkPx - toolsPx) {
-                                compactPreview = true
-                                delay(350)
-                                previewAnchor = sc.value
-                                anchor = sc.value
-                            } else if (v < previewAnchor) {
-                                previewAnchor = v
-                            }
-                        } else if (previewAnchor - v > previewUpPx) {
-                            compactPreview = false
-                            previewAnchor = v
-                        } else if (v > previewAnchor) {
-                            previewAnchor = v
-                        }
-                    }
-                }
-            }
             for (i in jumpTargets.indices) {
                 jumpTargets[i].onJump = { y -> scope.launch { scrollStates[i].animateScrollTo(y.roundToInt()) } }
             }
@@ -390,13 +347,13 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 image = image,
                 imageShift = imageShift,
                 onShiftChange = { imageShift = it },
-                onCycleShape = { shapeIndex = (shapeIndex + 1) % SHAPE_LABELS.size },
-                onCycleBackdrop = { backdrop = (backdrop + 1) % BACKDROP_LABELS.size },
+                onShape = { shapeIndex = it },
+                onBackdrop = { backdrop = it },
                 onPickImage = pickImage,
                 note = previewNote(report0, theme, widgetDp),
                 compact = compactPreview,
                 reduceMotion = reduceMotion,
-                onExpand = { compactPreview = false },
+                onToggleSize = { setCompact(!compactPreview) },
                 badgeCount = activeList.size,
                 badgeWarning = activeList.any { it.level == HintLevel.Warning },
                 onBadge = { openHintId = activeList.firstOrNull()?.id },
@@ -451,31 +408,6 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 }
             }
 
-            AnimatedVisibility(
-                visible = tab == 0 && toolsVisible,
-                enter = if (reduceMotion) EnterTransition.None else slideInVertically { -it } + fadeIn(),
-                exit = if (reduceMotion) ExitTransition.None else slideOutVertically { -it } + fadeOut(),
-            ) {
-                FacesBar(
-                    lookCount = looks.size,
-                    onLooks = { showLooks = true },
-                    onSave = { showSaveLook = true },
-                    onReset = {
-                        val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
-                        if (face != null) {
-                            val c = theme.clock
-                            val fresh = face.onSelect(Clock(face = face.id, variant = c.variant))
-                            theme = theme.copy(
-                                clock = fresh.copy(
-                                    dotColor = c.dotColor, markerColor = c.markerColor,
-                                    textColor = c.textColor, font = c.font,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-
             val report = report0
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(
@@ -489,6 +421,26 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                         LocalJumpTargets provides jumpTargets[tab],
                         LocalDragReporter provides { sliderDragging = it },
                     ) {
+                        if (tab == 0) {
+                            FacesBar(
+                                lookCount = looks.size,
+                                onLooks = { showLooks = true },
+                                onSave = { showSaveLook = true },
+                                onReset = {
+                                    val face = FaceRegistry.faces.firstOrNull { it.id == theme.clock.face }
+                                    if (face != null) {
+                                        val c = theme.clock
+                                        val fresh = face.onSelect(Clock(face = face.id, variant = c.variant))
+                                        theme = theme.copy(
+                                            clock = fresh.copy(
+                                                dotColor = c.dotColor, markerColor = c.markerColor,
+                                                textColor = c.textColor, font = c.font,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                         HintStack(
                             hints = listed,
                             dismissed = dismissedIds,
@@ -603,12 +555,11 @@ private fun FaceSwitchSheet(faceName: String, onKeep: () -> Unit, onDiscard: () 
 
 // ---------------------------------------------------------------- preview
 
-/** The height of the preview when the settings list is scrolled down, and the height of the Faces tools row. */
+/** The height of the small preview. */
 private const val COMPACT_PREVIEW_DP = 96
-private const val FACES_BAR_DP = 56
 
-/** The height of the preview card in dp for a widget of height [dh]. */
-private fun previewHeightDp(dh: Int): Int = (dh + 88).coerceIn(218, 348)
+/** The height of the large preview card in dp for a widget of height [dh]. */
+private fun previewHeightDp(dh: Int): Int = (dh + 40).coerceIn(176, 330)
 
 /** The size in dp the preview is drawn at for the chosen shape. */
 private fun previewDp(shapeIndex: Int, widgetDp: Pair<Int, Int>): Pair<Int, Int> = when (shapeIndex) {
@@ -647,13 +598,13 @@ private fun PreviewPane(
     image: Bitmap?,
     imageShift: Float,
     onShiftChange: (Float) -> Unit,
-    onCycleShape: () -> Unit,
-    onCycleBackdrop: () -> Unit,
+    onShape: (Int) -> Unit,
+    onBackdrop: (Int) -> Unit,
     onPickImage: () -> Unit,
     note: String? = null,
     compact: Boolean = false,
     reduceMotion: Boolean = false,
-    onExpand: () -> Unit = {},
+    onToggleSize: () -> Unit = {},
     badgeCount: Int = 0,
     badgeWarning: Boolean = false,
     onBadge: () -> Unit = {},
@@ -692,7 +643,7 @@ private fun PreviewPane(
         else -> Modifier
     }
 
-    // Tall for big widgets, so the clock can be shown at its real size; a thin strip while the list is scrolled.
+    // Tall for big widgets, so the clock can be shown at its real size, or a thin strip.
     val previewHeight = previewHeightDp(dh)
     val animatedHeight by animateDpAsState(
         targetValue = (if (compact) COMPACT_PREVIEW_DP else previewHeight).dp,
@@ -709,8 +660,7 @@ private fun PreviewPane(
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .height(animatedHeight)
             .clip(RoundedCornerShape(24.dp))
-            .then(backdropModifier)
-            .then(if (compact) Modifier.clickable(onClick = onExpand) else Modifier),
+            .then(backdropModifier),
         contentAlignment = Alignment.Center,
     ) {
         if (showPicture && image != null) {
@@ -745,7 +695,7 @@ private fun PreviewPane(
 
         // The clock at its real size, only shrunk when it would not fit.
         val availW = maxWidth - 24.dp
-        val availH = (animatedHeight.value - (16f + 52f * progress)).dp
+        val availH = (animatedHeight.value - 16f).dp
         val fit = min(1f, min(availW.value / dw, availH.value / dh))
         Image(
             bitmap = bitmap.asImageBitmap(),
@@ -766,7 +716,7 @@ private fun PreviewPane(
         }
         AnimatedVisibility(
             visible = showPicture && hintVisible && progress > 0.9f,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 50.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
         ) {
             Text(
                 "Drag the picture to move it behind the clock",
@@ -777,14 +727,6 @@ private fun PreviewPane(
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
-        if (compact && badgeCount > 0) {
-            HintBadge(
-                count = badgeCount,
-                warning = badgeWarning,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                onClick = onBadge,
-            )
-        }
         if (note != null && progress > 0.9f) {
             Text(
                 note,
@@ -792,28 +734,60 @@ private fun PreviewPane(
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 50.dp, start = 16.dp, end = 16.dp)
+                    .padding(bottom = 10.dp, start = 16.dp, end = 16.dp)
                     .background(Color(0xCCB3261E), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        if (progress > 0.05f) Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 8.dp)
-                .alpha(progress),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // The controls sit on the corner: the hint count (small preview only), the size switch and a menu.
+        var menuOpen by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val colors = AssistChipDefaults.assistChipColors(
-                containerColor = Color.Black.copy(alpha = 0.5f),
-                labelColor = Color.White,
-            )
-            AssistChip(onClick = onCycleShape, label = { Text(SHAPE_LABELS[shapeIndex]) }, colors = colors)
-            AssistChip(onClick = onCycleBackdrop, label = { Text(BACKDROP_LABELS[backdrop]) }, colors = colors)
-            if (backdrop == 2 && image == null) {
-                AssistChip(onClick = onPickImage, label = { Text("Use a screenshot") }, colors = colors)
+            if (compact && badgeCount > 0) HintBadge(count = badgeCount, warning = badgeWarning, modifier = Modifier, onClick = onBadge)
+            PreviewControl(if (compact) "\u25BE" else "\u25B4", if (compact) "Show a larger preview" else "Show a smaller preview", onToggleSize)
+            Box {
+                PreviewControl("\u22EE", "Preview options") { menuOpen = true }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    Text("Widget size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    SHAPE_LABELS.forEachIndexed { i, label ->
+                        DropdownMenuItem(
+                            text = { Text(if (i == 0) "Same as the widget" else label) },
+                            leadingIcon = { if (i == shapeIndex) Icon(Icons.Default.Check, contentDescription = "Selected") else Spacer(Modifier.size(24.dp)) },
+                            onClick = { onShape(i); menuOpen = false },
+                        )
+                    }
+                    Text("Behind the clock", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    BACKDROP_LABELS.forEachIndexed { i, label ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            leadingIcon = { if (i == backdrop) Icon(Icons.Default.Check, contentDescription = "Selected") else Spacer(Modifier.size(24.dp)) },
+                            onClick = { onBackdrop(i); menuOpen = false },
+                        )
+                    }
+                    if (backdrop == 2 && image == null) {
+                        DropdownMenuItem(text = { Text("Use a screenshot") }, onClick = { onPickImage(); menuOpen = false })
+                    }
+                }
             }
         }
+    }
+}
+
+/** A small round button drawn over the preview. */
+@Composable
+private fun PreviewControl(label: String, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.5f))
+            .clickable(onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = 20.sp)
     }
 }
 
@@ -855,12 +829,12 @@ private fun JumpBar() {
     }
 }
 
-/** The row of tools at the top of the Faces tab; it slides away while the list is scrolled down. */
+/** The row of tools at the top of the Faces list; it scrolls with the list. */
 @Composable
 private fun FacesBar(lookCount: Int, onLooks: () -> Unit, onSave: () -> Unit, onReset: () -> Unit) {
     val pad = PaddingValues(horizontal = 8.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedButton(onClick = onLooks, contentPadding = pad, modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)) {

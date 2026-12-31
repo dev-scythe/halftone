@@ -252,3 +252,11 @@ Gate: build passes; add a battery on the left and a date below: the clock stays 
 - Halftone analog: `FaceInfo.onSelect` and `Theme.default()` start with Sunflower, gradient 0.8 and fade 0.3 (new widgets and "Reset face" only; saved themes are untouched). Thumbnails use `ThemeEdits.fresh`.
 - Elements tab: types the Rings face already writes (`lineAbove`, `lineBelow`) are left out of the Add list.
 
+
+## Milestone 4.2.7 (fix-up before the corner tags)
+
+- Editor: no scroll-driven resizing any more. `compactPreview` is a plain toggle saved in `editor_prefs` (`compact_preview`); the preview's corner holds the hint badge (compact only), the size button and a menu (`PreviewControl`, `DropdownMenu`) with Widget size and Backdrop. `FacesBar` scrolls with the Faces list. `previewHeightDp` is now `dh + 40` (176..330) because the chip row is gone.
+- `HintSheet`: fixed-height text area (40% of the screen, scrolls) so the pager is always in the same place; Turn off this note is inside the scrolling text; "Close" replaces "Got it".
+- `TextMask.build`: the inline colon is drawn as two circles (not the font's colon), and the minimum digit gap is 2 cells (1.5 on grids wider than 80 cells).
+- `InfoElements`: `gridSpot` only accepts spots within about a third of the face from the chosen corner (otherwise `marginSpot`, then hidden). `segmentsBadge` draws the M from segments and has no ghost segments. `flipBadge` is smaller and sits in the free band; `FlipFace` makes the digits 6% shorter when an AM/PM marker is on.
+- `WhatsNew`: entry 4.2.7.

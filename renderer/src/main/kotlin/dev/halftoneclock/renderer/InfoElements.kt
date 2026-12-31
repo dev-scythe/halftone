@@ -389,8 +389,10 @@ internal object InfoElements {
                 (x - cornerX) * (x - cornerX) + (y - cornerY) * (y - cornerY)
             } ?: cards[0]
         }
-        val textH = min(ampm.size * base, 0.14f * card.height())
-        val inset = card.width() * 0.07f
+        // The digits leave about a fifth of the card height free at the top and bottom; the marker stays
+        // inside that band, so it never touches a digit.
+        val textH = min(ampm.size * base, 0.105f * card.height())
+        val inset = card.height() * 0.045f
         val left = position.endsWith("left") || position == "beside"
         val top = position.startsWith("top") || position == "beside"
         val color = (ampm.color ?: theme.clock.textColor).toArgb()
@@ -561,11 +563,16 @@ internal object InfoElements {
             position.startsWith("top") -> 0
             else -> h - rows
         }
+        // The marker stays in the chosen corner: a free spot farther than a third of the face away is not
+        // used (the margin around the digits is tried instead, and the marker is hidden when there is none).
+        val maxDc = (w * 0.34f).toInt()
+        val maxDr = (h * 0.34f).toInt()
         var best = -1L
         var bestC = 0
         var bestR = 0
         for (r0 in 0..h - rows) for (c0 in 0..w - cols) {
             if (litIn(c0 - 1, r0 - 1, c0 + cols + 1, r0 + rows + 1) != 0) continue
+            if (Math.abs(c0 - targetC) > maxDc || Math.abs(r0 - targetR) > maxDr) continue
             val dc = (c0 - targetC).toLong()
             val dr = (r0 - targetR).toLong()
             val score = dc * dc + dr * dr
@@ -584,7 +591,7 @@ internal object InfoElements {
         )
     }
 
-    // ---- 7-segment letters: A and P in segments, M with two uprights and two slanted strokes
+    // ---- 7-segment letters: A and P in segments, M from a top bar and three uprights
 
     private fun segmentsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float): Badge? {
         val ampm = theme.clock.ampm
@@ -595,13 +602,11 @@ internal object InfoElements {
             val t = (h * opt.segThickness * 1.1f).coerceIn(h * 0.1f, h * 0.2f)
             val w = h * 0.55f
             val between = t * 1.3f
-            // The M is wider than a digit: two uprights and two slanted strokes that meet in the middle.
-            val mWidth = w * 1.35f
+            // The M is wider than a digit: two uprights with a short one between them.
+            val mWidth = w * 1.5f
             val totalW = w + between + mWidth
             val spot = marginSpot(area, theme, env, face, ampm.position, totalW, h, gap, false) ?: continue
             val lit = (ampm.color ?: theme.clock.dotColor).toArgb()
-            val ghost = theme.clock.markerColor.toArgb(opt.ghost)
-            val showGhost = theme.clock.variant == "lcd"
             val slant = opt.segSlant
             val draw: (Canvas) -> Unit = { canvas ->
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -623,27 +628,18 @@ internal object InfoElements {
                     'e' to RectF(gx, y0 + half + t * 0.1f, gx + t, y0 + h - t * 0.6f),
                     'c' to RectF(gx + w - t, y0 + half + t * 0.1f, gx + w, y0 + h - t * 0.6f),
                 )
-                if (showGhost) {
-                    paint.color = ghost
-                    for (r in rects.values) canvas.drawRoundRect(r, t / 2f, t / 2f, paint)
-                }
+                // No faint unlit segments here: at this size they make a "P" look like an "8".
                 paint.color = lit
                 for (c in first) rects[c]?.let { canvas.drawRoundRect(it, t / 2f, t / 2f, paint) }
 
-                // The M.
+                // The M is built from segments too: a top bar, two uprights and a short middle upright.
                 val mx = x0 + w + between
-                canvas.drawRoundRect(RectF(mx, y0, mx + t, y0 + h), t / 2f, t / 2f, paint)
-                canvas.drawRoundRect(RectF(mx + mWidth - t, y0, mx + mWidth, y0 + h), t / 2f, t / 2f, paint)
-                val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = t
-                    strokeCap = Paint.Cap.ROUND
-                    color = lit
-                }
+                val bar = t * 0.6f
+                canvas.drawRoundRect(RectF(mx + bar, y0, mx + mWidth - bar, y0 + t), t / 2f, t / 2f, paint)
+                canvas.drawRoundRect(RectF(mx, y0 + t * 0.6f, mx + t, y0 + h), t / 2f, t / 2f, paint)
+                canvas.drawRoundRect(RectF(mx + mWidth - t, y0 + t * 0.6f, mx + mWidth, y0 + h), t / 2f, t / 2f, paint)
                 val midX = mx + mWidth / 2f
-                val midY = y0 + h * 0.58f
-                canvas.drawLine(mx + t * 0.5f, y0 + t * 0.5f, midX, midY, stroke)
-                canvas.drawLine(mx + mWidth - t * 0.5f, y0 + t * 0.5f, midX, midY, stroke)
+                canvas.drawRoundRect(RectF(midX - t / 2f, y0 + t * 0.6f, midX + t / 2f, y0 + half - t * 0.1f), t / 2f, t / 2f, paint)
                 canvas.restore()
             }
             return Badge(spot.faceArea, h, draw)

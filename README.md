@@ -54,7 +54,7 @@ The fonts are open source (SIL Open Font License, or Apache 2.0 for a few). The 
 
 ## Working in the editor
 
-- While you scroll the settings down, the preview becomes a small live strip in the widget's own shape. It grows back at the top of the list, after a longer scroll up, or when you tap it. A small badge on the strip shows how many hints there are.
-- A new hint floats over the list for a few seconds when the cards are scrolled out of sight. Tap it for details.
+- The preview stays one size while you scroll. The button on its top-right corner switches between a large and a small preview (the small one is a live strip in the widget's own shape, with a hint count badge). The ⋮ button next to it has Widget size and what is behind the clock. The editor remembers your choice.
+- A new hint floats over the list for a few seconds when the cards are scrolled out of sight. Tap it for details. In the hint details, Previous and Next stay in the same place, and a long note scrolls inside the sheet.
 - The Style tab has a row of "jump to" chips and cards you can fold with a tap. The editor remembers how far each tab was scrolled.
 - With animations turned off in your phone's settings, nothing in the editor slides or fades.

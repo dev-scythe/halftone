@@ -14,6 +14,18 @@ object WhatsNew {
 
     val entries: List<Entry> = listOf(
         Entry(
+            "4.2.7",
+            listOf(
+                "The preview no longer changes size while you scroll. A button on its corner switches between a large and a small preview, and your choice is kept.",
+                "Widget size and Wallpaper moved into a menu on the preview corner, which gives the settings more room.",
+                "My Looks, Save as look and Reset face scroll with the Faces list.",
+                "Hint details have a fixed-size text area and Previous / Next stay in the same place. Turn off this note moved into the text.",
+                "The 7-segment M is built from segments, and AM / PM has no faint unlit segments.",
+                "Dot AM / PM stays in the corner you chose. The flip card AM / PM no longer touches a digit.",
+                "The colon on the dotted clock is two round dots, and big dotted digits keep two empty cells between them.",
+            ),
+        ),
+        Entry(
             "4.2.6",
             listOf(
                 "The preview shrinks to a small live strip while you scroll the settings, and grows back at the top.",

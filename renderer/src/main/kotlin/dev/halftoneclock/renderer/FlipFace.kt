@@ -108,7 +108,9 @@ internal class FlipFace(private val variant: String) : FaceRenderer {
         val minuteColor = (theme.clock.minuteColor ?: theme.clock.textColor).toArgb()
         textPaint.typeface = FontLibrary.typeface(theme.clock.font, condensedBold)
 
-        val box = RectF(0f, 0f, layout.cardWidth * 0.72f, layout.cardHeight * 0.62f)
+        // With an AM/PM marker the digits are a little smaller, so the marker has a clear band of its own.
+        val marker = theme.clock.ampm.enabled && !(use24 && theme.clock.ampm.onlyIn12Hour)
+        val box = RectF(0f, 0f, layout.cardWidth * 0.72f, layout.cardHeight * if (marker) 0.56f else 0.62f)
         fitter.fit("0", box)
         for (i in 0 until 4) {
             val rect = layout.cards[i]
