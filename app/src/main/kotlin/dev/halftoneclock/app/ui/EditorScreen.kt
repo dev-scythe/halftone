@@ -113,6 +113,7 @@ import dev.halftoneclock.app.Look
 import dev.halftoneclock.app.LookStore
 import dev.halftoneclock.app.RenderEnvFactory
 import dev.halftoneclock.renderer.ClockRenderer
+import dev.halftoneclock.renderer.ColorRoleInfo
 import dev.halftoneclock.renderer.FaceInfo
 import dev.halftoneclock.renderer.FaceRegistry
 import dev.halftoneclock.settings.ColorSpec
@@ -350,7 +351,6 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                 onShape = { shapeIndex = it },
                 onBackdrop = { backdrop = it },
                 onPickImage = pickImage,
-                note = previewNote(report0, theme, widgetDp),
                 compact = compactPreview,
                 reduceMotion = reduceMotion,
                 onToggleSize = { setCompact(!compactPreview) },
@@ -455,6 +455,8 @@ fun EditorScreen(initial: Theme, widgetDp: Pair<Int, Int>, widgetId: Int = 0, on
                             },
                             openId = openHintId,
                             onOpenId = { openHintId = it },
+                            // Warnings show everywhere; a quiet note shows on the tab it is about (Faces when none).
+                            visibleFor = { h -> h.level == HintLevel.Warning || (h.tab ?: 0) == tab },
                         )
                         when (tab) {
                             0 -> FacesTab(theme, light, onPick = { f, v -> pickFace(f, v) })
@@ -555,8 +557,8 @@ private fun FaceSwitchSheet(faceName: String, onKeep: () -> Unit, onDiscard: () 
 
 // ---------------------------------------------------------------- preview
 
-/** The height of the small preview. */
-private const val COMPACT_PREVIEW_DP = 96
+/** The height of the small preview: room for two stacked buttons on its right edge. */
+private const val COMPACT_PREVIEW_DP = 104
 
 /** The height of the large preview card in dp for a widget of height [dh]. */
 private fun previewHeightDp(dh: Int): Int = (dh + 40).coerceIn(176, 330)
@@ -569,15 +571,10 @@ private fun previewDp(shapeIndex: Int, widgetDp: Pair<Int, Int>): Pair<Int, Int>
     else -> widgetDp.first.coerceAtLeast(40) to widgetDp.second.coerceAtLeast(40)
 }
 
-/** A short warning drawn on the preview itself, only when AM / PM cannot be shown. */
-private fun previewNote(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int, Int>): String? =
-    if (report.ampmHidden) "AM / PM does not fit. Make the clock smaller or the widget bigger." else null
-
 /** Faces that are much wider than tall; they leave empty bands in a tall widget. */
 internal fun isWideFace(theme: Theme): Boolean = theme.clock.face in WIDE_FACES
 
 private val WIDE_FACES = setOf("segment", "dot-matrix", "halftone-digital", "flip")
-
 
 /** Cuts the status bar and the dock off a phone-shaped screenshot so only the wallpaper area is left. */
 private fun trimSystemBars(src: Bitmap): Bitmap {
@@ -601,7 +598,6 @@ private fun PreviewPane(
     onShape: (Int) -> Unit,
     onBackdrop: (Int) -> Unit,
     onPickImage: () -> Unit,
-    note: String? = null,
     compact: Boolean = false,
     reduceMotion: Boolean = false,
     onToggleSize: () -> Unit = {},
@@ -727,27 +723,16 @@ private fun PreviewPane(
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
-        if (note != null && progress > 0.9f) {
-            Text(
-                note,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 10.dp, start = 16.dp, end = 16.dp)
-                    .background(Color(0xCCB3261E), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-        // The controls sit on the corner: the hint count (small preview only), the size switch and a menu.
+        // The controls sit on the edges so the middle is left to the clock: the hint count on the top left,
+        // the menu and the size switch stacked on the right.
         var menuOpen by remember { mutableStateOf(false) }
-        Row(
+        if (compact && badgeCount > 0) {
+            HintBadge(count = badgeCount, warning = badgeWarning, modifier = Modifier.align(Alignment.TopStart).padding(6.dp), onClick = onBadge)
+        }
+        Column(
             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (compact && badgeCount > 0) HintBadge(count = badgeCount, warning = badgeWarning, modifier = Modifier, onClick = onBadge)
-            PreviewControl(if (compact) "\u25BE" else "\u25B4", if (compact) "Show a larger preview" else "Show a smaller preview", onToggleSize)
             Box {
                 PreviewControl("\u22EE", "Preview options") { menuOpen = true }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -772,6 +757,7 @@ private fun PreviewPane(
                     }
                 }
             }
+            PreviewControl(if (compact) "\u25BE" else "\u25B4", if (compact) "Show a larger preview" else "Show a smaller preview", onToggleSize)
         }
     }
 }
@@ -781,7 +767,7 @@ private fun PreviewPane(
 private fun PreviewControl(label: String, description: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.5f))
             .clickable(onClickLabel = description, onClick = onClick),
@@ -1046,6 +1032,56 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
     val isFlip = "cards" in caps
 
     JumpBar()
+
+    // With no container, Material You colors replace the ones set here. Say so, and offer a way out.
+    val overridden = systemColors && theme.container == null && !isFlip
+
+    val shown = buildSet {
+        if ("markers" in caps) add("Hour markers")
+        if ("hands" in caps) add("Hands")
+        if ("segments" in caps) add("Segments")
+        if ("ringWidth" in caps) add("Rings")
+        if ("outline" in caps || "dialFill" in caps) add("Dial")
+        if (caps.any { it.startsWith("dot") || it == "clarity" || it == "resolution" }) add("Dots")
+    }
+    // The card a color belongs to. A color whose card is not on this face stays in Colors.
+    fun homeOf(role: ColorRoleInfo): String {
+        val wanted = when {
+            role.role == "hands" || role.label == "Center dot" -> "Hands"
+            role.label == "Unlit segments" || role.label == "Lit segments" -> "Segments"
+            role.label == "Minute ring" || role.label == "Hour ring" || role.label == "Time text" -> "Rings"
+            role.label == "Outer ring" -> "Dial"
+            role.role == "markers" -> "Hour markers"
+            role.role == "dots" || role.label == "Colon" -> "Dots"
+            else -> "Colors"
+        }
+        return if (wanted in shown) wanted else "Colors"
+    }
+    @Composable
+    fun RoleRows(card: String, dim: Boolean = true) {
+        val mine = face.colorRoles.filter { homeOf(it) == card }
+        if (mine.isEmpty()) return
+        Column(modifier = Modifier.alpha(if (overridden && dim) 0.45f else 1f)) {
+            if (overridden && dim) {
+                Text(
+                    "Not used while Material You colors are on. See Colors.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            for (role in mine) {
+                ColorRowSheet(
+                    label = role.label,
+                    hint = role.hint,
+                    color = roleColor(theme, role.role),
+                    showAlpha = role.role in ALPHA_ROLES,
+                    onChange = { onChange(withRole(theme, role.role, it, linked)) },
+                )
+            }
+        }
+    }
+
     SettingsCard("Variant", collapsible = true) {
         ChipRow(
             options = face.variants.map { it.id to it.label },
@@ -1054,9 +1090,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
         )
     }
 
-    // With no container, Material You colors replace the ones set here. Say so, and offer a way out.
-    val overridden = systemColors && theme.container == null && !isFlip
-    SettingsCard("Colors", collapsible = true, subtitle = "Pick a ready-made scheme, or set each color yourself.") {
+    SettingsCard("Colors", collapsible = true, subtitle = "Pick a ready-made scheme. Each part's own color is in its card.") {
         if (overridden) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -1065,7 +1099,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        "The clock is using your wallpaper colors (Material You), so the colors below are not used right now. " +
+                        "The clock is using your wallpaper colors (Material You), so your own colors are not used right now. " +
                             "With a container behind the clock your own colors always apply.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -1100,15 +1134,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     onChecked = { linked = it },
                 )
             }
-            for (role in face.colorRoles) {
-                ColorRowSheet(
-                    label = role.label,
-                    hint = role.hint,
-                    color = roleColor(theme, role.role),
-                    showAlpha = role.role in ALPHA_ROLES,
-                    onChange = { onChange(withRole(theme, role.role, it, linked)) },
-                )
-            }
+            RoleRows("Colors", dim = false)
         }
     }
 
@@ -1122,10 +1148,11 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                 onChange(theme.copy(clock = clock.copy(options = clock.options.copy(segSlant = it))))
             }
             if (clock.variant == "lcd") {
-                LabeledSlider("Unlit segments", clock.options.ghost, 0f..1f, "%.0f%%".format(clock.options.ghost * 100f), default = 0.15f) {
+                LabeledSlider("Unlit segment strength", clock.options.ghost, 0f..1f, "%.0f%%".format(clock.options.ghost * 100f), default = 0.15f) {
                     onChange(theme.copy(clock = clock.copy(options = clock.options.copy(ghost = it))))
                 }
             }
+            RoleRows("Segments")
         }
     }
 
@@ -1160,51 +1187,6 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
-        }
-    }
-
-    if ("outline" in caps || "dialFill" in caps || "markerOffset" in caps) {
-        SettingsCard("Dial", collapsible = true, subtitle = "The circle and background of the Minimal face.") {
-            if ("outline" in caps) {
-                SwitchRow(
-                    title = "Outline circle",
-                    checked = clock.options.outline,
-                    onChecked = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(outline = it)))) },
-                )
-            }
-            if ("dialFill" in caps) {
-                val fill = clock.dialFill
-                SwitchRow(
-                    title = "Solid background",
-                    subtitle = "A filled disc behind the hands.",
-                    checked = fill != null,
-                    onChecked = {
-                        onChange(theme.copy(clock = clock.copy(dialFill = if (it) ColorSpec("#1E1E1E", 0.85f) else null)))
-                    },
-                )
-                if (fill != null) {
-                    ColorRowSheet(
-                        label = "Background color",
-                        hint = "Fills the circle of the dial",
-                        color = fill,
-                        showAlpha = true,
-                        onChange = { onChange(theme.copy(clock = clock.copy(dialFill = it))) },
-                    )
-                }
-            }
-            if ("markerOffset" in caps) {
-                LabeledSlider(
-                    "Marker distance", clock.options.markerOffset, -0.15f..0.05f,
-                    "%+.0f%%".format(clock.options.markerOffset * 100f), default = 0f,
-                ) {
-                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(markerOffset = it))))
-                }
-                Text(
-                    "Positive moves the markers outward, negative moves them toward the center.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 
@@ -1247,65 +1229,105 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
         }
     }
 
-    if ("ampm" in caps) {
-        SettingsCard("AM / PM", collapsible = true, subtitle = if ("ringLines" in caps) "A small AM or PM inside the rings, with the lines below." else "A small AM or PM next to the digits.") {
-            val ampm = clock.ampm
-            fun edit(a: dev.halftoneclock.settings.AmPm) = onChange(theme.copy(clock = clock.copy(ampm = a)))
-            SwitchRow(title = "Show AM / PM", checked = ampm.enabled, onChecked = { edit(ampm.copy(enabled = it)) })
-            if (ampm.enabled) {
-                if ("ringLines" !in caps) Text("Position", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
-                if ("ringLines" !in caps) ChipRow(
-                    options = listOf(
-                        "top-left" to "Top left", "top-right" to "Top right",
-                        "bottom-left" to "Bottom left", "bottom-right" to "Bottom right",
-                        "beside" to "Beside the time",
-                    ),
-                    selected = ampm.position,
-                    onSelect = { edit(ampm.copy(position = it)) },
-                )
-                if ("ringLines" !in caps) Text(
-                    "It sits in the free space around the digits, so the time keeps its size. If there is no room it shrinks a little, or is left out.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                if ("ringLines" !in caps) {
-                LabeledSlider("Size", ampm.size, 0.03f..0.2f, "%.0f%%".format(ampm.size * 100f), default = 0.08f) {
-                    edit(ampm.copy(size = it))
-                }
-                Text(
-                    "AM / PM uses the same font as the clock.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    if ("outline" in caps || "dialFill" in caps) {
+        SettingsCard("Dial", collapsible = true, subtitle = "The circle and the background behind the hands.") {
+            if ("outline" in caps) {
                 SwitchRow(
-                    title = "Same color as the clock text",
-                    checked = ampm.color == null,
-                    onChecked = { edit(ampm.copy(color = if (it) null else clock.textColor)) },
-                )
-                val own = ampm.color
-                if (own != null) {
-                    ColorRowSheet(
-                        label = "Color",
-                        hint = "The color of AM / PM",
-                        color = own,
-                        showAlpha = true,
-                        onChange = { edit(ampm.copy(color = it)) },
-                    )
-                }
-                }
-                SwitchRow(
-                    title = "Only in 12 hour mode",
-                    subtitle = "Turn off to show it in 24 hour mode as well.",
-                    checked = ampm.onlyIn12Hour,
-                    onChecked = { edit(ampm.copy(onlyIn12Hour = it)) },
+                    title = "Outline circle",
+                    checked = clock.options.outline,
+                    onChecked = { onChange(theme.copy(clock = clock.copy(options = clock.options.copy(outline = it)))) },
                 )
             }
+            if ("dialFill" in caps) {
+                val fill = clock.dialFill
+                SwitchRow(
+                    title = "Solid background",
+                    subtitle = "A filled disc behind the hands.",
+                    checked = fill != null,
+                    onChecked = {
+                        onChange(theme.copy(clock = clock.copy(dialFill = if (it) ColorSpec("#1E1E1E", 0.85f) else null)))
+                    },
+                )
+                if (fill != null) {
+                    ColorRowSheet(
+                        label = "Background color",
+                        hint = "Fills the circle of the dial",
+                        color = fill,
+                        showAlpha = true,
+                        onChange = { onChange(theme.copy(clock = clock.copy(dialFill = it))) },
+                    )
+                }
+            }
+            RoleRows("Dial")
         }
     }
 
-    if ("font" in caps) {
-        FontCard(clock, face) { onChange(theme.copy(clock = clock.copy(font = it))) }
+    if ("markers" in caps) {
+        SettingsCard("Hour markers", collapsible = true) {
+            SegmentedRow(
+                options = listOf("dots" to "Dots", "bars" to "Bars", "numerals" to "Numbers", "none" to "None"),
+                selected = clock.markerStyle,
+                onSelect = { onChange(theme.copy(clock = clock.copy(markerStyle = it))) },
+            )
+            if (clock.markerStyle != "none") {
+                LabeledSlider("Opacity", clock.markerColor.alpha, 0.1f..1f, "%.0f%%".format(clock.markerColor.alpha * 100f), default = 1f) {
+                    onChange(theme.copy(clock = clock.copy(markerColor = clock.markerColor.copy(alpha = it))))
+                }
+            }
+            if ("markerOffset" in caps && clock.markerStyle != "none") {
+                LabeledSlider(
+                    "Distance from the edge", clock.options.markerOffset, -0.15f..0.05f,
+                    "%+.0f%%".format(clock.options.markerOffset * 100f), default = 0f,
+                ) {
+                    onChange(theme.copy(clock = clock.copy(options = clock.options.copy(markerOffset = it))))
+                }
+                Text(
+                    "Positive moves the markers outward, negative moves them toward the center.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            RoleRows("Hour markers")
+        }
+    }
+
+    if ("hands" in caps) {
+        SettingsCard("Hands", collapsible = true) {
+            ChipRow(
+                options = listOf("rounded" to "Rounded", "tapered" to "Tapered", "needle" to "Needle", "bar" to "Bar"),
+                selected = clock.hands.style,
+                onSelect = { onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(style = it)))) },
+            )
+            val thickness = ThemeEdits.handThickness(theme)
+            LabeledSlider("Thickness", thickness, 0.5f..2.5f, "%.1f×".format(thickness), default = 1f) {
+                onChange(ThemeEdits.withHandThickness(theme, it))
+            }
+            val outlineDefault = if (clock.face == "line-art") 0f else 0.55f
+            LabeledSlider(
+                "Outline strength",
+                clock.hands.halo.alpha,
+                0f..1f,
+                "%.0f%%".format(clock.hands.halo.alpha * 100f),
+                default = outlineDefault,
+            ) {
+                onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(halo = clock.hands.halo.copy(alpha = it)))))
+            }
+            Text(
+                "The thin outline around hands and markers that keeps them readable on busy wallpapers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            RoleRows("Hands")
+        }
+    }
+
+    if ("ringWidth" in caps) {
+        SettingsCard("Rings", collapsible = true) {
+            LabeledSlider("Ring thickness", clock.options.ringWidth, 0.02f..0.12f, "%.1f%%".format(clock.options.ringWidth * 100f), default = 0.05f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(ringWidth = it))))
+            }
+            RoleRows("Rings")
+        }
     }
 
     if (caps.any { it.startsWith("dot") || it == "clarity" || it == "resolution" }) {
@@ -1409,6 +1431,7 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
+            RoleRows("Dots")
         }
     }
 
@@ -1432,69 +1455,8 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
         }
     }
 
-    if ("shadow" in caps) {
-        SettingsCard("Readability", collapsible = true) {
-            LabeledSlider("Soft shadow", clock.options.shadow, 0f..1f, "%.0f%%".format(clock.options.shadow * 100f), default = 0f) {
-                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(shadow = it))))
-            }
-            Text(
-                "A soft shadow under the dots keeps them readable where the wallpaper is bright in one part and dark in another.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    if ("ringWidth" in caps) {
-        SettingsCard("Rings", collapsible = true) {
-            LabeledSlider("Ring thickness", clock.options.ringWidth, 0.02f..0.12f, "%.1f%%".format(clock.options.ringWidth * 100f), default = 0.05f) {
-                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(ringWidth = it))))
-            }
-        }
-    }
-
-    if ("markers" in caps) {
-        SettingsCard("Hour markers", collapsible = true) {
-            SegmentedRow(
-                options = listOf("dots" to "Dots", "bars" to "Bars", "numerals" to "Numbers", "none" to "None"),
-                selected = clock.markerStyle,
-                onSelect = { onChange(theme.copy(clock = clock.copy(markerStyle = it))) },
-            )
-            if (clock.markerStyle != "none") {
-                LabeledSlider("Opacity", clock.markerColor.alpha, 0.1f..1f, "%.0f%%".format(clock.markerColor.alpha * 100f), default = 1f) {
-                    onChange(theme.copy(clock = clock.copy(markerColor = clock.markerColor.copy(alpha = it))))
-                }
-            }
-        }
-    }
-
-    if ("hands" in caps) {
-        SettingsCard("Hands", collapsible = true) {
-            ChipRow(
-                options = listOf("rounded" to "Rounded", "tapered" to "Tapered", "needle" to "Needle", "bar" to "Bar"),
-                selected = clock.hands.style,
-                onSelect = { onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(style = it)))) },
-            )
-            val thickness = ThemeEdits.handThickness(theme)
-            LabeledSlider("Thickness", thickness, 0.5f..2.5f, "%.1f×".format(thickness), default = 1f) {
-                onChange(ThemeEdits.withHandThickness(theme, it))
-            }
-            val outlineDefault = if (clock.face == "line-art") 0f else 0.55f
-            LabeledSlider(
-                "Outline strength",
-                clock.hands.halo.alpha,
-                0f..1f,
-                "%.0f%%".format(clock.hands.halo.alpha * 100f),
-                default = outlineDefault,
-            ) {
-                onChange(theme.copy(clock = clock.copy(hands = clock.hands.copy(halo = clock.hands.halo.copy(alpha = it)))))
-            }
-            Text(
-                "The thin outline around hands and markers that keeps them readable on busy wallpapers.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    if ("font" in caps) {
+        FontCard(clock, face) { onChange(theme.copy(clock = clock.copy(font = it))) }
     }
 
     if ("leadingZero" in caps || "date" in caps) {
@@ -1532,6 +1494,77 @@ private fun StyleTab(theme: Theme, onChange: (Theme) -> Unit) {
             }
         }
     }
+
+    if ("ampm" in caps) {
+        SettingsCard("AM / PM", collapsible = true, subtitle = if ("ringLines" in caps) "A small AM or PM inside the rings, with the lines below." else "A small AM or PM next to the digits.") {
+            val ampm = clock.ampm
+            fun edit(a: dev.halftoneclock.settings.AmPm) = onChange(theme.copy(clock = clock.copy(ampm = a)))
+            SwitchRow(title = "Show AM / PM", checked = ampm.enabled, onChecked = { edit(ampm.copy(enabled = it)) })
+            if (ampm.enabled) {
+                if ("ringLines" !in caps) Text("Position", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                if ("ringLines" !in caps) ChipRow(
+                    options = listOf(
+                        "top-left" to "Top left", "top-right" to "Top right",
+                        "bottom-left" to "Bottom left", "bottom-right" to "Bottom right",
+                        "beside" to "Beside the time",
+                    ),
+                    selected = ampm.position,
+                    onSelect = { edit(ampm.copy(position = it)) },
+                )
+                if ("ringLines" !in caps) Text(
+                    "It sits in the free space around the digits, so the time keeps its size. If there is no room it shrinks a little, or is left out.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                if ("ringLines" !in caps) {
+                LabeledSlider("Size", ampm.size, 0.03f..0.2f, "%.0f%%".format(ampm.size * 100f), default = 0.08f) {
+                    edit(ampm.copy(size = it))
+                }
+                Text(
+                    "AM / PM uses the same font as the clock.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SwitchRow(
+                    title = "Same color as the clock text",
+                    checked = ampm.color == null,
+                    onChecked = { edit(ampm.copy(color = if (it) null else clock.textColor)) },
+                )
+                val own = ampm.color
+                if (own != null) {
+                    ColorRowSheet(
+                        label = "Color",
+                        hint = "The color of AM / PM",
+                        color = own,
+                        showAlpha = true,
+                        onChange = { edit(ampm.copy(color = it)) },
+                    )
+                }
+                }
+                SwitchRow(
+                    title = "Only in 12 hour mode",
+                    subtitle = "Turn off to show it in 24 hour mode as well.",
+                    checked = ampm.onlyIn12Hour,
+                    onChecked = { edit(ampm.copy(onlyIn12Hour = it)) },
+                )
+            }
+        }
+    }
+
+    if ("shadow" in caps) {
+        SettingsCard("Readability", collapsible = true) {
+            LabeledSlider("Soft shadow", clock.options.shadow, 0f..1f, "%.0f%%".format(clock.options.shadow * 100f), default = 0f) {
+                onChange(theme.copy(clock = clock.copy(options = clock.options.copy(shadow = it))))
+            }
+            Text(
+                "A soft shadow under the dots keeps them readable where the wallpaper is bright in one part and dark in another.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
 }
 
 // ---------------------------------------------------------------- container

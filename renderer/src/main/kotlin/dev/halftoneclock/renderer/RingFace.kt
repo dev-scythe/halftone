@@ -184,10 +184,16 @@ internal class RingFace(private val variant: String) : FaceRenderer {
         paint.shader = null
         paint.strokeCap = Paint.Cap.ROUND
 
-        // The round head of the arc.
+        // The round head of the arc. Only the half of the dot that reaches past the end of the arc is drawn:
+        // a whole dot would overlap the arc, and where the color is see-through the overlap shows as a
+        // brighter circle at the end of the ring.
         val headDeg = frac * 360f
         fillPaint.color = color
-        canvas.drawCircle(px(g, r, headDeg), py(g, r, headDeg), g.width / 2f, fillPaint)
+        canvas.save()
+        canvas.rotate(headDeg, g.cx, g.cy)
+        canvas.clipRect(g.cx, g.cy - r - g.width, g.cx + g.width, g.cy - r + g.width)
+        canvas.drawCircle(g.cx, g.cy - r, g.width / 2f, fillPaint)
+        canvas.restore()
     }
 
     private fun lineText(kind: String, env: RenderEnv, use24: Boolean, theme: Theme): String = when (kind) {

@@ -231,13 +231,27 @@ internal object TextMask {
         val rows = grid.rows.toFloat()
         val white = 0xFFFFFFFF.toInt()
         val minGap = minGapCells(grid)
-        // The mask has one pixel per grid cell. On a coarse grid the natural space between two digits is
-        // smaller than a cell, so the digits would touch; every letter gets at least one empty cell of room.
+        // The mask has one pixel per grid cell. On a coarse grid the natural space between two digits can be
+        // smaller than a cell, so the digits would touch. The tightest pair of digits in the font is measured
+        // and letter spacing is added only for what is missing from [minGap]; fonts that are already airy
+        // are left alone.
+        val digitBounds = Rect()
+        fun tightestGap(): Float {
+            var tightest = Float.MAX_VALUE
+            for (d in '0'..'9') {
+                val s = d.toString()
+                paint.getTextBounds(s, 0, 1, digitBounds)
+                tightest = min(tightest, paint.measureText(s) - digitBounds.width())
+            }
+            return tightest
+        }
         fun fitSpaced(reference: String, box: RectF) {
             paint.letterSpacing = 0f
             fitter.fit(reference, box)
-            repeat(2) {
-                paint.letterSpacing = minGap / paint.textSize
+            repeat(3) {
+                paint.letterSpacing = 0f
+                val missing = max(0f, minGap - tightestGap())
+                paint.letterSpacing = missing / paint.textSize
                 fitter.fit(reference, box)
             }
         }

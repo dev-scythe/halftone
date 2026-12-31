@@ -14,6 +14,19 @@ object WhatsNew {
 
     val entries: List<Entry> = listOf(
         Entry(
+            "4.2.8",
+            listOf(
+                "The Style tab is regrouped: every color now sits in the card of the part it colors (markers, hands, dots, rings, segments, dial). Colors only holds the ready-made schemes.",
+                "Marker distance moved into the Hour markers card.",
+                "Digit spacing is measured per font, so airy fonts are no longer spread wider and tight fonts still keep a gap.",
+                "Quiet notes show only on the tab they are about. Warnings show everywhere.",
+                "A small AM / PM now says so, instead of a note about elements.",
+                "The preview keeps its middle for the clock: hint count top left, menu and size button on the right.",
+                "The end of a ring no longer shows a brighter circle.",
+                "The 7-segment AM / PM uses the same pointed segments as the digits, with visible gaps.",
+            ),
+        ),
+        Entry(
             "4.2.7",
             listOf(
                 "The preview no longer changes size while you scroll. A button on its corner switches between a large and a small preview, and your choice is kept.",

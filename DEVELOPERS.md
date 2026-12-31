@@ -260,3 +260,13 @@ Gate: build passes; add a battery on the left and a date below: the clock stays 
 - `TextMask.build`: the inline colon is drawn as two circles (not the font's colon), and the minimum digit gap is 2 cells (1.5 on grids wider than 80 cells).
 - `InfoElements`: `gridSpot` only accepts spots within about a third of the face from the chosen corner (otherwise `marginSpot`, then hidden). `segmentsBadge` draws the M from segments and has no ghost segments. `flipBadge` is smaller and sits in the free band; `FlipFace` makes the digits 6% shorter when an AM/PM marker is on.
 - `WhatsNew`: entry 4.2.7.
+
+## Milestone 4.2.8 (Style tab regrouped, fixes)
+
+- `StyleTab`: cards are in a fixed order (Variant, Colors, face-specific digit/segment/ring cards, Dial, Hour markers, Hands, Dots, Fade out, Font, Time, AM / PM, Readability). Color rows live in the card of their part: `homeOf(role)` maps a `ColorRoleInfo` to a card name and `RoleRows(card)` draws the rows. A color whose card is not on the face stays in Colors (`shown` lists the cards that exist). New faces only need correct `colorRoles` labels; add a mapping line in `homeOf` for a new kind of part. Marker distance moved from Dial to Hour markers.
+- `TextMask.build`: `tightestGap()` measures the smallest side gap of the digits 0-9; letter spacing only adds what is missing from `minGapCells` (2 cells, 1.5 on grids over 80 cells wide).
+- `Report.smallestIsAmPm` separates the AM / PM marker from elements in the small-text hint (`tinyAmpm` on the Style tab, `tiny` on Elements).
+- `HintStack(visibleFor = ...)`: cards are filtered per tab (warnings everywhere, notes on `hint.tab ?: 0`); the details sheet and the badge still use all active hints. The red AM / PM banner on the preview was removed because the same warning is a hint card.
+- `PreviewPane`: hint badge top left, menu (⋮) above the size button on the right; the small preview is 104 dp.
+- `RingFace.fadeArc`: the round head is clipped to the half beyond the arc end, so a see-through color is not drawn twice.
+- `segmentsBadge`: A, P and M are drawn from `segBar` / `segPost` (the digits' pointed segments) with a gap of 22% of the thickness. No unlit segments on the badge.

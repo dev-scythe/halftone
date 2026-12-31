@@ -86,6 +86,8 @@ class ClockRenderer {
         val shrink: Float = 0f,
         /** The element whose removal would give the clock the most room, when the shrink is noticeable. */
         val costliest: dev.halftoneclock.settings.Element? = null,
+        /** True when the smallest text is the AM / PM marker and not one of the elements. */
+        val smallestIsAmPm: Boolean = false,
     )
 
     /** The visible width of the clock when it is drawn in [area]: its own bounds, or the dial diameter. */
@@ -98,8 +100,11 @@ class ClockRenderer {
         val plan = plan(theme, widthPx.coerceIn(1, MAX_SIDE), heightPx.coerceIn(1, MAX_SIDE), env)
         val sizes = ArrayList<Float>()
         for (item in plan.info.items) sizes += item.px * item.scale
-        plan.badge?.let { sizes += it.textH }
-        val smallest = sizes.minOrNull()?.let { it / env.density }
+        val smallestElement = sizes.minOrNull()
+        val badgeSize = plan.badge?.textH
+        val smallestPx = listOfNotNull(smallestElement, badgeSize).minOrNull()
+        val smallest = smallestPx?.let { it / env.density }
+        val smallestIsAmPm = badgeSize != null && badgeSize <= (smallestElement ?: Float.MAX_VALUE)
         var shrink = 0f
         var costliest: dev.halftoneclock.settings.Element? = null
         if (theme.elements.isNotEmpty()) {
@@ -119,7 +124,7 @@ class ClockRenderer {
                 }
             }
         }
-        return Report(plan.info.hidden, plan.ampmWanted && plan.badge == null, smallest, shrink, costliest)
+        return Report(plan.info.hidden, plan.ampmWanted && plan.badge == null, smallest, shrink, costliest, smallestIsAmPm)
     }
 
     private fun staticLayer(theme: Theme, w: Int, h: Int, face: FaceRenderer, area: RectF, env: RenderEnv): Bitmap {

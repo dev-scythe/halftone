@@ -591,7 +591,53 @@ internal object InfoElements {
         )
     }
 
-    // ---- 7-segment letters: A and P in segments, M from a top bar and three uprights
+    // ---- 7-segment letters: A and P from the same pointed segments as the digits, M from a top bar and three uprights
+
+    /** A horizontal segment with pointed ends, centered on y (the shape the 7-segment digits use). */
+    private fun segBar(out: android.graphics.Path, xl: Float, xr: Float, yc: Float, t: Float) {
+        val h = t / 2f
+        out.moveTo(xl, yc)
+        out.lineTo(xl + h, yc - h)
+        out.lineTo(xr - h, yc - h)
+        out.lineTo(xr, yc)
+        out.lineTo(xr - h, yc + h)
+        out.lineTo(xl + h, yc + h)
+        out.close()
+    }
+
+    /** A vertical segment with pointed ends, centered on x. */
+    private fun segPost(out: android.graphics.Path, xc: Float, yt: Float, yb: Float, t: Float) {
+        val h = t / 2f
+        out.moveTo(xc, yt)
+        out.lineTo(xc + h, yt + h)
+        out.lineTo(xc + h, yb - h)
+        out.lineTo(xc, yb)
+        out.lineTo(xc - h, yb - h)
+        out.lineTo(xc - h, yt + h)
+        out.close()
+    }
+
+    /**
+     * One 7-segment letter in the box [x], [y], [w] by [h]. [segments] names the lit segments (a to g).
+     * Every segment is separated from its neighbours by [gap], so the letter reads as separate segments.
+     */
+    private fun addLetter(out: android.graphics.Path, x: Float, y: Float, w: Float, h: Float, t: Float, gap: Float, segments: String) {
+        val half = t / 2f
+        val left = x + half
+        val right = x + w - half
+        val top = y + half
+        val mid = y + h / 2f
+        val bottom = y + h - half
+        for (c in segments) when (c) {
+            'a' -> segBar(out, left + gap, right - gap, top, t)
+            'g' -> segBar(out, left + gap, right - gap, mid, t)
+            'd' -> segBar(out, left + gap, right - gap, bottom, t)
+            'f' -> segPost(out, left, top + gap, mid - gap, t)
+            'b' -> segPost(out, right, top + gap, mid - gap, t)
+            'e' -> segPost(out, left, mid + gap, bottom - gap, t)
+            'c' -> segPost(out, right, mid + gap, bottom - gap, t)
+        }
+    }
 
     private fun segmentsBadge(theme: Theme, area: RectF, env: RenderEnv, face: FaceRenderer, text: String, base: Float): Badge? {
         val ampm = theme.clock.ampm
@@ -600,46 +646,33 @@ internal object InfoElements {
         for (scale in floatArrayOf(1f, 0.85f, 0.7f, 0.55f)) {
             val h = ampm.size * base * scale
             val t = (h * opt.segThickness * 1.1f).coerceIn(h * 0.1f, h * 0.2f)
+            // Small letters need a wider gap than the big digits for the segments to stay apart.
+            val segGap = t * 0.22f
             val w = h * 0.55f
             val between = t * 1.3f
-            // The M is wider than a digit: two uprights with a short one between them.
+            // The M is wider than a digit: a top bar and three uprights, the middle one only half way down.
             val mWidth = w * 1.5f
             val totalW = w + between + mWidth
             val spot = marginSpot(area, theme, env, face, ampm.position, totalW, h, gap, false) ?: continue
             val lit = (ampm.color ?: theme.clock.dotColor).toArgb()
             val slant = opt.segSlant
             val draw: (Canvas) -> Unit = { canvas ->
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-                val first = if (text.startsWith("A")) "abcefg" else "abefg"
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = lit }
                 canvas.save()
                 canvas.translate(spot.cx, spot.cy)
                 canvas.skew(-slant, 0f)
                 canvas.translate(-spot.cx, -spot.cy)
                 val x0 = spot.cx - totalW / 2f
                 val y0 = spot.cy - h / 2f
-                val half = h / 2f
-                val gx = x0
-                val rects = mapOf(
-                    'a' to RectF(gx + t * 0.6f, y0, gx + w - t * 0.6f, y0 + t),
-                    'g' to RectF(gx + t * 0.6f, y0 + half - t / 2f, gx + w - t * 0.6f, y0 + half + t / 2f),
-                    'd' to RectF(gx + t * 0.6f, y0 + h - t, gx + w - t * 0.6f, y0 + h),
-                    'f' to RectF(gx, y0 + t * 0.6f, gx + t, y0 + half - t * 0.1f),
-                    'b' to RectF(gx + w - t, y0 + t * 0.6f, gx + w, y0 + half - t * 0.1f),
-                    'e' to RectF(gx, y0 + half + t * 0.1f, gx + t, y0 + h - t * 0.6f),
-                    'c' to RectF(gx + w - t, y0 + half + t * 0.1f, gx + w, y0 + h - t * 0.6f),
-                )
+                val path = android.graphics.Path()
                 // No faint unlit segments here: at this size they make a "P" look like an "8".
-                paint.color = lit
-                for (c in first) rects[c]?.let { canvas.drawRoundRect(it, t / 2f, t / 2f, paint) }
-
-                // The M is built from segments too: a top bar, two uprights and a short middle upright.
+                addLetter(path, x0, y0, w, h, t, segGap, if (text.startsWith("A")) "abcefg" else "abefg")
+                // The M: segments a, f, e, b, c of a wide letter, plus a short middle upright.
                 val mx = x0 + w + between
-                val bar = t * 0.6f
-                canvas.drawRoundRect(RectF(mx + bar, y0, mx + mWidth - bar, y0 + t), t / 2f, t / 2f, paint)
-                canvas.drawRoundRect(RectF(mx, y0 + t * 0.6f, mx + t, y0 + h), t / 2f, t / 2f, paint)
-                canvas.drawRoundRect(RectF(mx + mWidth - t, y0 + t * 0.6f, mx + mWidth, y0 + h), t / 2f, t / 2f, paint)
-                val midX = mx + mWidth / 2f
-                canvas.drawRoundRect(RectF(midX - t / 2f, y0 + t * 0.6f, midX + t / 2f, y0 + half - t * 0.1f), t / 2f, t / 2f, paint)
+                addLetter(path, mx, y0, mWidth, h, t, segGap, "afebc")
+                val half = t / 2f
+                segPost(path, mx + mWidth / 2f, y0 + half + segGap, y0 + h / 2f - segGap, t)
+                canvas.drawPath(path, paint)
                 canvas.restore()
             }
             return Badge(spot.faceArea, h, draw)

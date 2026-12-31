@@ -114,13 +114,23 @@ fun previewHints(report: ClockRenderer.Report, theme: Theme, widgetDp: Pair<Int,
     }
     val smallest = report.smallestTextDp
     if (smallest != null && smallest < 9f) {
-        out += Hint(
-            "tiny", HintLevel.Note,
-            "The smallest text is about ${smallest.toInt()} dp tall, which is hard to read. A bigger widget would make it easier to read.",
-            why = "Text gets smaller when the widget is small or when there are many elements.",
-            steps = listOf("Make the widget bigger.", "Make the text larger in the Elements tab.", "Remove an element."),
-            title = "Small text", tab = TAB_ELEMENTS,
-        )
+        if (report.smallestIsAmPm) {
+            out += Hint(
+                "tinyAmpm", HintLevel.Note,
+                "AM / PM is about ${smallest.toInt()} dp tall, which is hard to read. A bigger widget or a smaller clock would give it more room.",
+                why = "AM / PM shrinks to fit the free space around the digits.",
+                steps = listOf("Make the widget bigger.", "Make the clock smaller in the Style tab.", "Choose another AM / PM position in the Style tab."),
+                title = "Small AM / PM", tab = TAB_STYLE,
+            )
+        } else {
+            out += Hint(
+                "tiny", HintLevel.Note,
+                "The smallest text is about ${smallest.toInt()} dp tall, which is hard to read. A bigger widget would make it easier to read.",
+                why = "Text gets smaller when the widget is small or when there are many elements.",
+                steps = listOf("Make the widget bigger.", "Make the text larger in the Elements tab.", "Remove an element."),
+                title = "Small text", tab = TAB_ELEMENTS,
+            )
+        }
     }
     if (isWideFace(theme) && widgetDp.second > widgetDp.first * 0.8f) {
         out += Hint(
@@ -368,23 +378,26 @@ fun HintStack(
     onRestore: (() -> Unit)? = null,
     openId: String? = null,
     onOpenId: ((String?) -> Unit)? = null,
+    visibleFor: ((Hint) -> Boolean)? = null,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var localOpen by remember { mutableStateOf(-1) }
     val active = activeHints(hints, dismissed)
-    val turnedOff = hints.count { it.level == HintLevel.Note && it.id in dismissed }
+    // Only the cards for [visibleFor] are listed here; the details sheet still pages through all of them.
+    val cards = if (visibleFor == null) active else active.filter(visibleFor)
+    val turnedOff = hints.count { it.level == HintLevel.Note && it.id in dismissed && (visibleFor?.invoke(it) ?: true) }
     // With [onOpenId] the caller decides which hint's sheet is open, so it can open one from elsewhere.
     val open = if (onOpenId != null) active.indexOfFirst { it.id == openId } else localOpen
     fun setOpen(index: Int) {
         if (onOpenId != null) onOpenId(active.getOrNull(index)?.id) else localOpen = index
     }
-    val warnings = active.count { it.level == HintLevel.Warning }
-    val notes = active.size - warnings
+    val warnings = cards.count { it.level == HintLevel.Warning }
+    val notes = cards.size - warnings
     val room = (MAX_FULL_CARDS - warnings).coerceAtLeast(0)
-    val shown = if (expanded || notes <= room) active else active.take(warnings + room)
+    val shown = if (expanded || notes <= room) cards else cards.take(warnings + room)
 
-    for ((i, hint) in shown.withIndex()) HintCard(hint, onFix) { setOpen(i) }
-    val folded = active.size - shown.size
+    for (hint in shown) HintCard(hint, onFix) { setOpen(active.indexOf(hint)) }
+    val folded = cards.size - shown.size
     if (folded > 0) {
         FoldRow(if (folded == 1) "1 more note" else "$folded more notes", "Show \u25BE") { expanded = true }
     } else if (expanded && notes > room) {
